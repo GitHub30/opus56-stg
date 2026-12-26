@@ -1,10 +1,8 @@
 import type { Page } from '@playwright/test';
-import { download, dragPicture, expect, goTo, look, makeFile, openClip, test, tool, withoutDialogs } from './app.ts';
+import { download, dragPicture, expect, goTo, look, makeFile, openClip, test, tool, withoutDialogs, work } from './app.ts';
 
 test.use({ allowed: [/Failed to load resource|Drawing again after a failure|The footage is not looked at|The export stopped|error/i] });
 test.beforeEach(({ page }) => withoutDialogs(page));
-
-const finish = { timeout: 15_000 };
 
 /** Keeps the script of a kind of worker from being loaded, the first few times or until it is told otherwise. */
 async function breakWorkers(page: Page, name: string, times = Infinity) {
@@ -33,11 +31,11 @@ for (const [what, name] of [['drawing', 'draw.worker'], ['compressing', 'frame.w
     await dialog.locator('.target', { hasText: 'No limit' }).click();
     await dialog.getByRole('radio', { name: 'GIF', exact: true }).check({ force: true });
     await dialog.getByRole('button', { name: 'Export', exact: true }).click();
-    await expect(dialog.getByRole('alert')).toContainText('Something went wrong while exporting. Your edits are still here', finish);
+    await expect(dialog.getByRole('alert')).toContainText('Something went wrong while exporting. Your edits are still here', work);
     state.times = 0;
     await dialog.getByRole('button', { name: 'Back to the settings' }).click();
     await dialog.getByRole('button', { name: 'Export', exact: true }).click();
-    await expect(dialog.getByRole('heading', { name: 'Ready' })).toBeVisible(finish);
+    await expect(dialog.getByRole('heading', { name: 'Ready' })).toBeVisible(work);
   });
 }
 
@@ -75,7 +73,7 @@ test('a limit that cannot be kept is not broken', async ({ page }) => {
   // A picture this wide does not fit, whatever is done to it.
   await dialog.getByText('Size and frame rate').click();
   await dialog.getByRole('button', { name: 'Export', exact: true }).click();
-  await expect(dialog.getByRole('heading', { name: 'Ready' }).or(dialog.getByRole('alert'))).toBeVisible({ timeout: 30_000 });
+  await expect(dialog.getByRole('heading', { name: 'Ready' }).or(dialog.getByRole('alert'))).toBeVisible(work);
   if (await dialog.getByRole('alert').isVisible()) await expect(dialog.getByRole('alert')).toContainText('Even the smallest version is larger than the limit.');
   else expect((await download(page)).bytes.length).toBeLessThanOrEqual(100_000);
 });

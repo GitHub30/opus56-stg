@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { download, dragPicture, dragTime, expect, goTo, look, makeFile, near, openClip, pick, resultLength, test, tool, withoutDialogs } from './app.ts';
+import { download, dragPicture, dragTime, expect, goTo, look, makeFile, near, openClip, pick, resultLength, test, tool, withoutDialogs, work } from './app.ts';
 
 const [RED, GREEN, BLUE, YELLOW] = ['208,32,32', '32,160,64', '32,80,208', '224,192,32'];
 
@@ -366,7 +366,7 @@ test('a cover follows what is under it', async ({ page }) => {
   const [x, y, w, h] = [0.2, 0.62, 0.25, 0.05];
   await dragPicture(page, [x, y], [x + w, y + h]);
   await page.getByRole('button', { name: 'Follow what is under it' }).click();
-  await expect(page.locator('.toast')).toContainText(/moves along|only found in/, { timeout: 20_000 });
+  await expect(page.locator('.toast')).toContainText(/moves along|only found in/, work);
   const top = async () => (await page.locator('.obox').boundingBox())!.y - (await page.locator('.stage__fit').boundingBox())!.y;
   const before = await top();
   await goTo(page, 8.7 / 9);
@@ -390,7 +390,7 @@ test.describe('while what is under a cover is looked for', () => {
     await tool(page, 'Hide');
     await pick(page, 'Solid');
   });
-  const found = (page: Page) => expect(page.locator('.toast')).toContainText(/moves along|only found in/, { timeout: 20_000 });
+  const found = (page: Page) => expect(page.locator('.toast')).toContainText(/moves along|only found in/, work);
   /** Where the cover is at a moment, as if the picture were 1280 × 800, or 800 × 1280 once it is turned. */
   const place = async (page: Page, seconds: number) => {
     await goTo(page, seconds / 9);
@@ -436,7 +436,7 @@ test.describe('while what is under a cover is looked for', () => {
 test('finds the waiting and cuts it', async ({ page }) => {
   await openClip(page, 'orders.mp4');
   await tool(page, 'Speed');
-  await expect(page.getByText(/Nothing happens in \d parts?/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/Nothing happens in \d parts?/)).toBeVisible(work);
   const before = await resultLength(page);
   await page.getByRole('button', { name: 'Cut these parts' }).click();
   await expect.poll(() => resultLength(page)).toBeLessThan(before - 2);

@@ -21,6 +21,9 @@ export const test = base.extend<{ allowed: RegExp[]; watch: void }>({
   }, { auto: true }],
 });
 
+/** For exports, and for whatever goes through all pictures of a clip. A slow computer takes several times as long as a fast one. */
+export const work = { timeout: 60_000 };
+
 export const media = (name: string) => fileURLToPath(new URL(`../media/${name}`, import.meta.url));
 
 /** Opens a clip in the editor. quarters.webm: 320×200, 4 s, four colours, a white bar that moves by 75 px a second, a 440 Hz tone. */
@@ -88,7 +91,7 @@ export async function makeFile(page: Page, { target = 'No limit', format, name, 
     await dialog.getByLabel('Width').selectOption(String(width));
   }
   await dialog.getByRole('button', { name: 'Export', exact: true }).click();
-  await expect(dialog.getByRole('heading', { name: 'Ready' })).toBeVisible({ timeout: 30_000 });
+  await expect(dialog.getByRole('heading', { name: 'Ready' })).toBeVisible(work);
 }
 
 /** Without the file dialogs of Chrome, files are downloaded, which a test can catch. */
@@ -118,7 +121,8 @@ async function seek(video: HTMLVideoElement, time: number) {
 /** Makes it known to the page. What is evaluated there cannot refer to anything outside of itself. */
 const bringSeek = (page: Page) => page.evaluate(`globalThis.seek = ${seek}`);
 
-export interface Seen { width: number; height: number; duration: number; frames: number | null; colors: string[][]; tone: number | null }
+/** `tone`: how high the sound is, in hertz. `silence`: for how many seconds there is none. */
+export interface Seen { width: number; height: number; duration: number; frames: number | null; colors: string[][]; tone: number | null; silence: number | null }
 
 /** Decodes a file the way a browser does. `at`: moments in seconds, `points`: places as fractions of the picture. */
 export async function look(page: Page, bytes: Buffer, type: string, at: number[], points: [number, number][]): Promise<Seen> {
@@ -150,7 +154,7 @@ export async function look(page: Page, bytes: Buffer, type: string, at: number[]
         }
         image.close();
       }
-      return { width, height, duration: clock, frames: frameCount, colors, tone: null };
+      return { width, height, duration: clock, frames: frameCount, colors, tone: null, silence: null };
     }
     const video = document.createElement('video');
     video.muted = true;
@@ -161,7 +165,7 @@ export async function look(page: Page, bytes: Buffer, type: string, at: number[]
       await seek(video, time);
       colors.push(read(video, video.videoWidth, video.videoHeight));
     }
-    let tone: number | null = null;
+    let [tone, silence]: (number | null)[] = [null, null];
     try {
       const sound = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(raw.buffer.slice(0));
       const wave = sound.getChannelData(0);
@@ -178,10 +182,15 @@ export async function look(page: Page, bytes: Buffer, type: string, at: number[]
         found.push(waves > 0 ? (waves * sound.sampleRate) / (last - first) : 0);
       }
       tone = found.sort((a, b) => a - b)[Math.floor(found.length / 2)];
+      const short = sound.sampleRate / 200;
+      silence = 0;
+      for (let from = 0; from + short <= wave.length; from += short) {
+        if (wave.subarray(from, from + short).every((value) => Math.abs(value) < 0.02)) silence += 1 / 200;
+      }
     } catch {
       // No sound in it.
     }
-    return { width: video.videoWidth, height: video.videoHeight, duration: video.duration, frames: null, colors, tone };
+    return { width: video.videoWidth, height: video.videoHeight, duration: video.duration, frames: null, colors, tone, silence };
   }, [bytes.toString('base64'), type, at, points] as const);
 }
 

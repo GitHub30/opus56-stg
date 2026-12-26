@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
-import { download, dragTime, expect, makeFile, media, openClip, resultLength, test, tool, withoutDialogs } from './app.ts';
+import { download, dragTime, expect, makeFile, media, openClip, resultLength, test, tool, withoutDialogs, work } from './app.ts';
 
 test.beforeEach(({ page }) => withoutDialogs(page));
 
@@ -235,7 +235,8 @@ test('a recording that broke off before anything was written is not offered', as
   await page.goto('');
   await page.locator('.tile', { hasText: 'Whiteboard' }).click();
   await page.getByRole('button', { name: 'Start recording' }).click();
-  await expect(page.locator('.rec-clock')).toBeVisible();
+  // The first pictures are written after a second.
+  await expect.poll(async () => (await storage(other)).projects.length, { intervals: [20] }).toBe(1);
   await Promise.all([page.waitForEvent('crash'), page.goto('chrome://crash').catch(() => undefined)]);
   expect(await storage(other)).toMatchObject({ projects: [{ cuts: -1 }], footage: [expect.stringContaining('.mp4')] });
   await other.reload();
@@ -273,7 +274,7 @@ test.describe('on a full disk', () => {
       };
       paint();
     });
-    await expect(page.getByText('The disk is full, so the recording ended here.')).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByText('The disk is full, so the recording ended here.')).toBeVisible(work);
     await expect(page.locator('.tl__track')).toBeVisible();
     expect(await resultLength(page)).toBeGreaterThan(0.9);
     await makeFile(page, { format: 'GIF' });

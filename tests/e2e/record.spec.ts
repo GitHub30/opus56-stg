@@ -170,6 +170,33 @@ test('records system sound, can be paused, and ends with the button of the brows
   expect((await look(page, (await download(page)).bytes, 'video/webm', [], [])).tone).toBeCloseTo(440, -1);
 });
 
+test('the sound has no holes, however busy the page is', async ({ page }) => {
+  await fakeScreen(page, { sound: true });
+  await page.goto('');
+  await page.evaluate(() => (window.screenShows = 'other'));
+  await page.getByLabel('System sound').check();
+  await page.locator('.launcher__record').click();
+  await expect(page.locator('.rec-clock')).toBeVisible();
+  const least = await page.evaluate(async () => {
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const began = performance.now();
+    for (let i = 0; i < 4; i++) {
+      await wait(100);
+      for (const until = performance.now() + 300; performance.now() < until;);
+    }
+    // For the picture to catch up.
+    await wait(200);
+    window.stopSharing();
+    return (performance.now() - began) / 1000;
+  });
+  await expect(page.locator('.tl__track')).toBeVisible();
+  expect(await resultLength(page)).toBeGreaterThan(least - 0.1);
+  await makeFile(page, { format: 'WebM' });
+  const { tone, silence } = await look(page, (await download(page)).bytes, 'video/webm', [], []);
+  expect(tone).toBeCloseTo(440, -1);
+  expect(silence).toBeLessThan(0.1);
+});
+
 test('asks again when nothing was chosen, and says so when there is no sound', async ({ page }) => {
   await fakeScreen(page, { refuse: 1 });
   await page.goto('');
@@ -195,7 +222,7 @@ test('records the camera and the microphone', async ({ page }) => {
   await expect.poll(() => page.locator('.camera video').evaluate((video: HTMLVideoElement) => video.videoWidth)).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Start recording' }).click();
   await expect(page.locator('.camera__count')).toHaveText('3');
-  await expect(page.locator('.rec-clock')).toBeVisible({ timeout: 6000 });
+  await expect(page.locator('.rec-clock')).toBeVisible();
   await wait(1.5);
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(page.locator('.tl__track')).toBeVisible();
@@ -277,7 +304,7 @@ test('the board stays as it is when it is changed while the browser asks for the
   await expect(page.getByText('The browser is asking for the microphone.')).toBeVisible();
   await page.getByRole('button', { name: 'Dark board' }).click();
   await page.evaluate(() => (window as unknown as { answer(): void }).answer());
-  await expect(page.locator('.rec-clock')).toContainText('0:01', { timeout: 8000 });
+  await expect(page.locator('.rec-clock')).toContainText('0:01');
   const paper = () => page.locator('.board__paper').evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext('2d')!.getImageData(9, 9, 1, 1).data.slice(0, 3)].join());
   expect(await paper()).toBe('21,25,26');
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
@@ -327,7 +354,7 @@ test.describe('on a phone', () => {
     await page.locator('.tile', { hasText: 'Camera' }).click();
     await page.getByLabel('Microphone').check();
     await page.getByRole('button', { name: 'Start recording' }).click();
-    await expect(page.locator('.rec-clock')).toContainText('0:01', { timeout: 8000 });
+    await expect(page.locator('.rec-clock')).toContainText('0:01');
     await page.getByRole('button', { name: 'Stop', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Mute the preview' })).toBeVisible();
   });

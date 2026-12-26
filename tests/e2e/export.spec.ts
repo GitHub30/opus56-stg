@@ -1,6 +1,6 @@
-import { compare, download, dragPicture, dragTime, expect, look, makeFile, near, openClip, pick, resultLength, test, tool, withoutDialogs, type Wish } from './app.ts';
+import { compare, download, dragPicture, dragTime, expect, look, makeFile, near, openClip, pick, resultLength, test, tool, withoutDialogs, work, type Wish } from './app.ts';
 
-const [RED, GREEN, BLUE, YELLOW, WHITE] = ['208,32,32', '32,160,64', '32,80,208', '224,192,32', '255,255,255'];
+const [RED, GREEN, BLUE, YELLOW] = ['208,32,32', '32,160,64', '32,80,208', '224,192,32'];
 const CORNERS: [number, number][] = [[0.95, 0.25], [0.95, 0.75], [0.05, 0.25], [0.05, 0.75]];
 const TYPES = { GIF: 'image/gif', WebP: 'image/webp', APNG: 'image/apng', MP4: 'video/mp4', WebM: 'video/webm' };
 const EXTENSIONS = { GIF: 'gif', WebP: 'webp', APNG: 'png', MP4: 'mp4', WebM: 'webm' };
@@ -253,7 +253,7 @@ test('nothing but its own button ends an export, or loses a file that is not sav
 
   release();
   const ready = dialog.getByRole('heading', { name: 'Ready' });
-  await expect(ready).toBeVisible({ timeout: 20_000 });
+  await expect(ready).toBeVisible(work);
   await page.mouse.click(5, 5);
   await page.goBack();
   await expect(dialog.getByText('The file has not been saved yet.')).toBeVisible();

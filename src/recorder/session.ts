@@ -6,6 +6,7 @@ import { running } from '../media/speaker.ts';
 import { deleteProject, saveProject } from '../storage/projects.ts';
 import { toast } from '../ui/toast.tsx';
 import { Recorder, type Recording } from './engine.ts';
+import { createTap } from './sound.ts';
 
 export type Phase =
   /** The browser is asking what to share, or for permission. */
@@ -180,25 +181,26 @@ export class Session {
   }
 
   /**
-   * Joins system sound and microphone into one track. Even a single one goes through the mixer, which delivers silence
-   * when nothing comes in: the recorder would wait for it, and keep all pictures in memory until then.
+   * Joins system sound and microphone. Even a single one goes through the mixer, which delivers silence when nothing comes
+   * in: the recorder would wait for it, and keep all pictures in memory until then.
    */
-  private async mix(tracks: MediaStreamAudioTrack[]): Promise<MediaStreamAudioTrack | null> {
+  private async mix(tracks: MediaStreamAudioTrack[]): Promise<AudioWorkletNode | MediaStreamAudioTrack | null> {
     if (tracks.length === 0) return null;
-    // Without this, the recorder has a mixer of its own. In Firefox, both have to run at the same rate.
+    // Whether a track can also be recorded without a mixer. In Firefox it cannot, and all of them have to run at the same rate.
     const direct = typeof MediaStreamTrackProcessor === 'function';
-    const mixer = new AudioContext(direct ? { sampleRate: 48000 } : {});
+    // There is no hurry. Otherwise the browser keeps so little in stock that it runs out soon after the start.
+    const mixer = new AudioContext({ latencyHint: 'playback', ...(direct && { sampleRate: 48000 }) });
     const works = await running(mixer);
-    if (!works || (!direct && tracks.length === 1)) {
+    const tap = works ? await createTap(mixer).catch((error: unknown) => (console.warn(error), null)) : null;
+    if (!tap) {
       void mixer.close();
       // One can do without it, but where there are two, the second is the microphone.
-      if (!works && (!direct || tracks.length > 1)) toast(app.value.record.noMicrophone);
+      if (tracks.length > 1 || !(works || direct)) toast(app.value.record.noMicrophone);
       return works || direct ? tracks[0] : null;
     }
     this.mixer = mixer;
-    const out = mixer.createMediaStreamDestination();
-    for (const track of tracks) mixer.createMediaStreamSource(new MediaStream([track])).connect(out);
-    return out.stream.getAudioTracks()[0];
+    for (const track of tracks) mixer.createMediaStreamSource(new MediaStream([track])).connect(tap);
+    return tap;
   }
 
   async stop() {

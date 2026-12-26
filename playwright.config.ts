@@ -8,10 +8,11 @@ const READY = '/opt/pw-browsers/chromium';
 export default defineConfig({
   testDir: 'tests/e2e',
   fullyParallel: true,
-  workers: 4,
+  // An export keeps several cores busy by itself, and the machines of GitHub have only a few, of varying speed.
+  workers: process.env.CI ? 2 : 4,
   retries: process.env.CI ? 1 : 0,
-  timeout: 40_000,
-  expect: { timeout: 8_000 },
+  timeout: 90_000,
+  expect: { timeout: 15_000 },
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
     baseURL: `http://localhost:${PORT}/opus56-stg/`,

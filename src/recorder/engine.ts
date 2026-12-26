@@ -6,6 +6,7 @@ import {
 import { type Claim, createRecordingFile, type RecordingFile } from '../storage/footage.ts';
 import { type AutoCutPlan, planAutoCut, type Sighting } from './autocut.ts';
 import { analysisSize, detectCurtain } from './curtain.ts';
+import { SoundSource } from './sound.ts';
 
 export interface Recording {
   file: Blob;
@@ -17,7 +18,8 @@ export interface Recording {
 
 export interface RecorderOptions {
   video: MediaStreamVideoTrack;
-  audio: MediaStreamAudioTrack | null;
+  /** A track is the second choice, since it does not get through a busy page unharmed. */
+  audio: AudioWorkletNode | MediaStreamAudioTrack | null;
   frameRate: number;
   /** Look for the app in the footage. Off for the camera and the whiteboard, which cannot show it. */
   watch: boolean;
@@ -25,6 +27,8 @@ export interface RecorderOptions {
 
 /** Shortest time between two looks, in seconds. Looking costs a few milliseconds of main-thread time. */
 const LOOK_EVERY = 0.045;
+/** Seconds that a picture is on its way to this page, compared with sound. */
+const WAY = 0.01;
 /** Coming back to press Stop takes a few seconds. A longer stay is more likely deliberate. */
 const LONGEST_TAIL = 20;
 const MOST_PIXELS = 3840 * 2160;
@@ -42,7 +46,8 @@ export class Recorder {
   private constructor(
     readonly file: RecordingFile,
     private readonly output: Output,
-    private readonly sources: readonly (MediaStreamVideoTrackSource | MediaStreamAudioTrackSource)[],
+    private readonly sources: readonly (MediaStreamVideoTrackSource | MediaStreamAudioTrackSource | SoundSource)[],
+    private readonly sound: SoundSource | null,
     private readonly looker: Looker | null,
     private readonly tabOrWindow: boolean,
   ) {
@@ -89,16 +94,26 @@ export class Recorder {
       { frameRate },
     );
     output.addVideoTrack(videoSource, { frameRate });
-    const sources: (MediaStreamVideoTrackSource | MediaStreamAudioTrackSource)[] = [videoSource];
+    const sources: (MediaStreamVideoTrackSource | MediaStreamAudioTrackSource | SoundSource)[] = [videoSource];
+    let sound: SoundSource | null = null;
     if (audio && audioCodec) {
-      const audioSource = new MediaStreamAudioTrackSource(audio, { codec: audioCodec, quality: new Quality({ bitrate: 160_000 }) });
-      output.addAudioTrack(audioSource);
-      sources.push(audioSource);
+      const config = { codec: audioCodec, quality: new Quality({ bitrate: 160_000 }) };
+      if (audio instanceof MediaStreamTrack) {
+        const audioSource = new MediaStreamAudioTrackSource(audio, config);
+        output.addAudioTrack(audioSource);
+        sources.push(audioSource);
+      } else {
+        // A picture gets into the file with the next frame, which is half a frame away on average.
+        sound = new SoundSource(audio, config, WAY + 0.5 / frameRate);
+        output.addAudioTrack(sound.track);
+        sources.push(sound);
+      }
     }
 
-    recorder = new Recorder(file, output, sources, looker, watch && (displaySurface === 'browser' || displaySurface === 'window'));
+    recorder = new Recorder(file, output, sources, sound, looker, watch && (displaySurface === 'browser' || displaySurface === 'window'));
     try {
       await output.start();
+      sound?.start();
     } catch (error) {
       await recorder.cancel();
       throw error;
@@ -109,6 +124,7 @@ export class Recorder {
   /** Every frame on its way into the file. */
   private see(sample: VideoSample) {
     this.length = sample.timestamp + sample.duration;
+    this.sound?.see(sample.timestamp);
     const whole = Math.floor(sample.timestamp);
     if (whole !== this.elapsed.peek()) this.elapsed.value = whole;
     this.looker?.look(sample);
@@ -131,6 +147,8 @@ export class Recorder {
   /** Null if nothing was recorded. */
   async stop(): Promise<Recording | null> {
     document.removeEventListener('visibilitychange', this.onVisibility);
+    for (const source of this.sources) source.pause();
+    await this.sound?.stop();
     // If this fails, what has been written so far is still good.
     if (this.length > 0) await this.output.finalize().catch(this.note);
     const file = this.length > 0 ? await this.file.read() : null;
@@ -152,6 +170,7 @@ export class Recorder {
 
   async cancel(): Promise<void> {
     document.removeEventListener('visibilitychange', this.onVisibility);
+    this.sound?.cancel();
     if (this.output.state !== 'finalized') await this.output.cancel().catch(() => undefined);
     await this.file.discard();
   }
