@@ -90,6 +90,40 @@ export function reshape(shape: Shape, factor: number, priority: Priority, minSca
   return { scale, fps };
 }
 
+export interface Pass {
+  bitrate: number;
+  bytes: number;
+}
+
+/**
+ * Bitrate for the next pass of a video, or null when another pass would not get any closer. Encoders treat a bitrate as
+ * a suggestion, and how closely they follow it depends on the clip, so this goes by what the earlier passes gave.
+ */
+export function nextBitrate(passes: readonly Pass[], target: number, most: number): number | null {
+  const last = passes[passes.length - 1];
+  const sorted = [...passes].sort((a, b) => a.bitrate - b.bitrate);
+  const below = sorted.filter((p) => p.bytes <= target).at(-1);
+  const above = sorted.find((p) => p.bytes > target);
+  let next: number;
+  if (below && above) {
+    const share = (target - below.bytes) / (above.bytes - below.bytes);
+    next = below.bitrate + (above.bitrate - below.bitrate) * Math.min(0.95, Math.max(0.05, share));
+  } else {
+    const [a, b] = [sorted[0], sorted[sorted.length - 1]];
+    let power = 1;
+    if (b.bitrate > a.bitrate * 1.02) {
+      power = Math.log(b.bytes / a.bytes) / Math.log(b.bitrate / a.bitrate);
+      // More bits no longer change anything: the picture is as good as this encoder makes it.
+      if (below && power < 0.12) return null;
+      power = Math.min(2, Math.max(0.3, power));
+    }
+    const from = below ? b : a;
+    next = from.bitrate * Math.min(3, Math.max(0.1, (target / from.bytes) ** (1 / power)));
+  }
+  next = Math.min(most, Math.max(6000, next));
+  return Math.abs(next / last.bitrate - 1) < 0.004 ? null : next;
+}
+
 /** Resolves to null when not even the smallest file fits. */
 export async function search({ limit, fps, priority, minScale, firstScale = 1, weigh }: SearchOptions): Promise<SearchResult | null> {
   let shape: Shape = { scale: firstScale, fps };

@@ -1,9 +1,12 @@
 import { outputDuration } from '../editor/timeline.ts';
+import { loadEngine } from '../engine/index.ts';
 import { openMedia, type MediaFile } from '../media/source.ts';
 import { AnimationEncoder, type AnimationFormat } from './animation.ts';
-import { PictureReel, resultSize, type Size } from './frames.ts';
+import { Drawers } from './drawers.ts';
+import { resultSize, type Size } from './frames.ts';
 import { isVideo } from './limits.ts';
-import { reshape, search, type Trial } from './search.ts';
+import { PictureReel } from './reel.ts';
+import { nextBitrate, type Pass, reshape, search, type Trial } from './search.ts';
 import { density, encodeVideo, overhead, planVideo } from './video.ts';
 import { type Attempt, ExportError, type ExportReply, type ExportRequest } from './types.ts';
 
@@ -43,14 +46,16 @@ async function exportAnimation(job: Job, media: MediaFile, format: AnimationForm
     fps = Math.min(fps, (settings.gif.frames - 1) / duration);
     width *= gifScale(resultSize(project, media, width, 1, false), duration, fps, settings.gif.pixels * 0.99);
   }
-  const encoder = new AnimationEncoder(format, job.workers);
+  const [engine, entries] = await Promise.all([loadEngine(), media.entries()]);
+  const encoder = new AnimationEncoder(engine, format, job.workers);
+  const drawers = new Drawers(job.files, project, engine.module, entries ? job.drawers : 1, job.drawing);
   let reel: PictureReel | null = null;
 
   /** Makes one file. Null when it was given up because it was getting too big. */
   const attempt = async (trial: Trial, number: number, limit: number): Promise<{ made: Made | null; bytes: number }> => {
     const size = resultSize(project, media, width, trial.scale, false);
     if (!reel || reel.fps !== trial.fps || reel.size.width !== size.width || reel.size.height !== size.height)
-      reel = new PictureReel(media, project, size, trial.fps, job.memory);
+      reel = new PictureReel(engine, drawers, project, entries ?? [], size, trial.fps, job.memory);
     const { file, bytes, frames } = await encoder.encode(reel, trial.quality, limit, progressFor(number), isCancelled);
     if (cancelled) throw new Error('Cancelled');
     const attempt: Attempt = { number, bytes, fits: file !== null && bytes <= limit, ...size, fps: trial.fps, quality: trial.quality };
@@ -80,6 +85,7 @@ async function exportAnimation(job: Job, media: MediaFile, format: AnimationForm
     send({ type: 'done', blob: result.file, result: result.attempt, frames: result.frames, duration, note: null });
   } finally {
     encoder.close();
+    drawers.close();
   }
 }
 
@@ -90,7 +96,6 @@ const FIRST_WIDTH = 1280;
 /** Fast-forwarded parts can fill more frames per second than the recording has. */
 const fastest = (job: Job) => Math.max(1, ...job.project.segments.filter((s) => !s.cut).map((s) => s.speed));
 
-/** Passes made to hit a size. Encoders treat a bitrate as a suggestion. */
 const VIDEO_PASSES = 5;
 
 async function exportVideo(job: Job, media: MediaFile, container: 'mp4' | 'webm'): Promise<void> {
@@ -111,30 +116,25 @@ async function exportVideo(job: Job, media: MediaFile, container: 'mp4' | 'webm'
     size = resultSize(project, media, settings.width, shape.scale, true);
     if (before.scale === shape.scale && before.fps === shape.fps) break;
   }
-  const most = needed(fine);
-  let bitrate = Math.min(most, available());
+  // Quality 1 is where loss stops being visible in ordinary recordings. Restless ones gain from more, if there is room.
+  const { limit } = settings;
+  const most = needed(fine * (limit === null ? 1.5 : 6));
+  let bitrate: number | null = Math.min(needed(fine * 1.5), available());
   if (!(bitrate > 8000)) throw new ExportError('too-big');
 
   let best: { file: Blob; attempt: Attempt; frames: number } | null = null;
-  let low: { bitrate: number; bytes: number } | null = null;
-  let high: { bitrate: number; bytes: number } | null = null;
-  for (let number = 1; number <= VIDEO_PASSES; number++) {
+  const passes: Pass[] = [];
+  for (let number = 1; bitrate !== null && number <= VIDEO_PASSES; number++) {
     const made = await encodeVideo(media, project, plan, size, shape.fps, bitrate, progressFor(number), isCancelled);
     if (!made) throw new Error('Cancelled');
     const bytes = made.file.size;
-    const fits = settings.limit === null || bytes <= settings.limit;
-    const attempt: Attempt = { number, bytes, fits, ...size, fps: shape.fps, quality: Math.min(1, bitrate / most) };
+    const fits = limit === null || bytes <= limit;
+    const attempt: Attempt = { number, bytes, fits, ...size, fps: shape.fps, quality: Math.min(1, bitrate / needed(fine)) };
     send({ type: 'attempt', attempt });
     if (fits && (!best || bytes > best.attempt.bytes)) best = { file: made.file, attempt, frames: made.frames };
-    if (settings.limit === null || (fits && (bytes >= settings.limit * 0.95 || bitrate >= most * 0.999))) break;
-    if (fits) low = { bitrate, bytes };
-    else high = { bitrate, bytes };
-    const target = settings.limit * 0.98;
-    // Between two results, assume a straight line. Outside of them, assume size follows bitrate.
-    let next = low && high ? low.bitrate + ((target - low.bytes) / (high.bytes - low.bytes)) * (high.bitrate - low.bitrate) : bitrate * (target / bytes);
-    next = Math.min(most, Math.max(6000, next));
-    if (Math.abs(next / bitrate - 1) < 0.004) break;
-    bitrate = next;
+    if (limit === null || (fits && bytes >= limit * 0.955)) break;
+    passes.push({ bitrate, bytes });
+    bitrate = nextBitrate(passes, limit * 0.98, most);
   }
   if (!best) throw new ExportError('too-big');
   send({

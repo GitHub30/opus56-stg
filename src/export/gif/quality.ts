@@ -1,6 +1,6 @@
-import type { FrameSettings } from './frame.ts';
+import type { GifSettings } from '../../engine/types.ts';
 
-export interface Rung extends FrameSettings {
+export interface Rung extends GifSettings {
   /** Differences up to this are left as they were. */
   tolerance: number;
 }

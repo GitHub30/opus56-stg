@@ -1,4 +1,4 @@
-import { ALL_FORMATS, BlobSource, Input, VideoSampleSink, type InputAudioTrack, type InputVideoTrack, type VideoSample } from 'mediabunny';
+import { ALL_FORMATS, BlobSource, EncodedPacketSink, Input, VideoSampleSink, type InputAudioTrack, type InputVideoTrack, type VideoSample } from 'mediabunny';
 import type { Context2D } from '../editor/render.ts';
 import { GifDecoder } from './gif-decoder.ts';
 
@@ -25,6 +25,8 @@ export interface MediaFile {
   /** The frames on screen at these moments, which have to be ascending. Skips decoding where it can. */
   framesAt(times: Iterable<number>): AsyncGenerator<Frame | null, void, unknown>;
   frameAt(time: number): Promise<Frame | null>;
+  /** Moments from which frames can be decoded without the ones before. Null where several decoders would not help. */
+  entries(): Promise<readonly number[] | null>;
   dispose(): void;
 }
 
@@ -44,7 +46,7 @@ class VideoFile implements MediaFile {
 
   private constructor(
     private readonly input: Input,
-    track: InputVideoTrack,
+    private readonly track: InputVideoTrack,
     audio: InputAudioTrack | null,
     /** Some files start late. Everything is counted from the first picture. */
     private readonly offset: number,
@@ -104,6 +106,14 @@ class VideoFile implements MediaFile {
     return sample && this.wrap(sample);
   }
 
+  async entries(): Promise<readonly number[]> {
+    const packets = new EncodedPacketSink(this.track);
+    const options = { metadataOnly: true };
+    const times: number[] = [];
+    for (let key = await packets.getFirstKeyPacket(options); key; key = await packets.getNextKeyPacket(key, options)) times.push(key.timestamp - this.offset);
+    return times;
+  }
+
   dispose() {
     this.input.dispose();
   }
@@ -146,6 +156,10 @@ abstract class PictureSource implements MediaFile {
   frameAt(time: number) {
     return this.load(this.indexAt(time));
   }
+
+  async entries() {
+    return null;
+  }
 }
 
 class GifFile extends PictureSource {
@@ -181,23 +195,39 @@ class GifFile extends PictureSource {
   dispose() {}
 }
 
-/** Pictures shown one after the other. Smaller or differently shaped ones are fitted into the first one's size. */
-class Stills extends PictureSource {
+/**
+ * Pictures shown one after the other. Smaller or differently shaped ones are fitted into the first one's size.
+ *
+ * Photos take up some fifty megabytes each once they are decoded, so only the latest is kept.
+ */
+class Pictures extends PictureSource {
   readonly width: number;
   readonly height: number;
-  readonly duration: number;
-  protected readonly starts: readonly number[];
+  private latest: { index: number; image: Promise<ImageBitmap>; users: number } | null = null;
 
-  constructor(private readonly images: readonly ImageBitmap[], times?: readonly number[], duration?: number) {
+  constructor(
+    size: { width: number; height: number },
+    protected readonly starts: readonly number[],
+    readonly duration: number,
+    private readonly decode: (index: number) => Promise<ImageBitmap>,
+    private readonly release = () => {},
+  ) {
     super();
-    this.width = images[0].width;
-    this.height = images[0].height;
-    this.starts = times ?? images.map((_, i) => i * STILL_SECONDS);
-    this.duration = duration ?? images.length * STILL_SECONDS;
+    ({ width: this.width, height: this.height } = size);
+  }
+
+  private leave(entry: NonNullable<Pictures['latest']>) {
+    if (--entry.users === 0) void entry.image.then((image) => image.close(), () => {});
   }
 
   protected async picture(index: number) {
-    const image = this.images[index];
+    if (this.latest?.index !== index) {
+      if (this.latest) this.leave(this.latest);
+      this.latest = { index, image: this.decode(index), users: 1 };
+    }
+    const entry = this.latest;
+    entry.users++;
+    const image = await entry.image;
     return {
       draw: (context: Context2D, width: number, height: number) => {
         context.fillStyle = '#ffffff';
@@ -206,13 +236,26 @@ class Stills extends PictureSource {
         const [w, h] = [image.width * scale, image.height * scale];
         context.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
       },
-      close: () => {},
+      close: () => this.leave(entry),
     };
   }
 
   dispose() {
-    for (const image of this.images) image.close();
+    if (this.latest) this.leave(this.latest);
+    this.latest = null;
+    this.release();
   }
+}
+
+/** Checks each picture on the way, so that a broken one is noticed now and not halfway through an export. */
+async function openPictures(files: readonly Blob[]): Promise<MediaFile> {
+  let size: { width: number; height: number } | null = null;
+  for (const file of files) {
+    const image = await createImageBitmap(file);
+    size ??= { width: image.width, height: image.height };
+    image.close();
+  }
+  return new Pictures(size!, files.map((_, i) => i * STILL_SECONDS), files.length * STILL_SECONDS, (index) => createImageBitmap(files[index]));
 }
 
 /** Minimal description of ImageDecoder, which TypeScript does not ship yet. */
@@ -232,23 +275,33 @@ async function openAnimation(blob: Blob): Promise<MediaFile | null> {
     await decoder.completed;
     await decoder.tracks.ready;
     const track = decoder.tracks.selectedTrack;
-    if (!track?.animated || track.frameCount < 2) return null;
-    const images: ImageBitmap[] = [];
-    const times: number[] = [];
-    let time = 0;
-    for (let i = 0; i < track.frameCount; i++) {
-      const { image } = await decoder.decode({ frameIndex: i });
-      images.push(await createImageBitmap(image));
-      times.push(time);
-      time += (image.duration ?? 100_000) / 1e6;
-      image.close();
+    if (track?.animated && track.frameCount > 1) {
+      const starts: number[] = [];
+      let size = { width: 0, height: 0 };
+      let time = 0;
+      // Only a decoded picture tells how long it lasts.
+      for (let i = 0; i < track.frameCount; i++) {
+        const { image } = await decoder.decode({ frameIndex: i });
+        if (i === 0) size = { width: image.displayWidth, height: image.displayHeight };
+        starts.push(time);
+        time += (image.duration ?? 100_000) / 1e6;
+        image.close();
+      }
+      const decode = async (frameIndex: number) => {
+        const { image } = await decoder.decode({ frameIndex });
+        try {
+          return await createImageBitmap(image);
+        } finally {
+          image.close();
+        }
+      };
+      return new Pictures(size, starts, time, decode, () => decoder.close());
     }
-    return new Stills(images, times, time);
   } catch {
-    return null;
-  } finally {
-    decoder.close();
+    // It may still do as a still picture.
   }
+  decoder.close();
+  return null;
 }
 
 const isGif = async (blob: Blob) => new TextDecoder().decode(await blob.slice(0, 4).arrayBuffer()) === 'GIF8';
@@ -267,7 +320,7 @@ export async function openMedia(files: readonly Blob[]): Promise<MediaFile> {
     const animation = files.length === 1 ? await openAnimation(first) : null;
     if (animation) return animation;
     try {
-      return new Stills(await Promise.all(files.map((file) => createImageBitmap(file))));
+      return await openPictures(files);
     } catch (cause) {
       throw new OpenError('broken', { cause });
     }

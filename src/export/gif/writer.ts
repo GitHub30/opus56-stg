@@ -1,5 +1,5 @@
+import { type GifFrame, padPalette, paletteBits, SHARED_COLORS } from '../../engine/types.ts';
 import { ByteSink } from '../bytes.ts';
-import { type FrameData, GLOBAL_COLORS, padPalette, paletteBits } from './frame.ts';
 
 /** Longest delay a frame can hold, in centiseconds. */
 export const MAX_DELAY = 65535;
@@ -23,8 +23,8 @@ export class GifWriter {
     sink.u16(width);
     sink.u16(height);
     if (globalRgb) {
-      const table = padPalette(globalRgb, GLOBAL_COLORS + 1);
-      sink.u8(0xf0 | (paletteBits(GLOBAL_COLORS + 1) - 1));
+      const table = padPalette(globalRgb, SHARED_COLORS + 1);
+      sink.u8(0xf0 | (paletteBits(SHARED_COLORS + 1) - 1));
       sink.u8(0);
       sink.u8(0);
       sink.bytes(table);
@@ -42,7 +42,7 @@ export class GifWriter {
     return this.sink.length + 1;
   }
 
-  add({ x, y, width, height, delay }: Placement, frame: FrameData): void {
+  add({ x, y, width, height, delay }: Placement, frame: GifFrame): void {
     const { sink } = this;
     // Graphic control: leave the frame in place, the next one draws over it.
     sink.bytes(Uint8Array.of(0x21, 0xf9, 4, 0x04 | (frame.transparent >= 0 ? 1 : 0)));

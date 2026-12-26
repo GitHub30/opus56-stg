@@ -1,37 +1,45 @@
 import { describe, expect, it } from 'vitest';
+import { type Delta, type GifSettings, SHARED_COLORS } from '~/engine/types.ts';
 import { ByteSink } from '~/export/bytes.ts';
-import { type Delta, DeltaReplayer, DeltaTracker } from '~/export/gif/delta.ts';
-import { encodeFrame, type FrameSettings, GLOBAL_COLORS } from '~/export/gif/frame.ts';
-import { buildPalette } from '~/export/gif/palette.ts';
 import { GifWriter } from '~/export/gif/writer.ts';
 import { GifDecoder, GifError } from '~/media/gif-decoder.ts';
-import { ffmpegFrames, psnr, randomizer, rgb, screenFrame, worst } from './helpers.ts';
+import { engines, ffmpegFrames, psnr, randomizer, rgb, screenFrame, worst } from './helpers.ts';
 
-const EXACT: FrameSettings = { colors: 256, dither: 0, lossy: 0 };
-
-function encode(frames: Uint32Array[], width: number, height: number, settings: FrameSettings, tolerance = 0, useGlobal = true) {
-  const tracker = new DeltaTracker(width, height, tolerance);
-  const deltas = frames.map((f) => tracker.next(f));
-  const global = useGlobal ? buildPalette(frames[0], null, GLOBAL_COLORS, true) : null;
-  const writer = new GifWriter(width, height, global?.rgb ?? null);
-  let pending: { delta: Delta; delay: number } | null = null;
-  const flush = () => pending && writer.add({ ...pending.delta, delay: pending.delay }, encodeFrame(pending.delta, settings, global));
-  for (const delta of deltas) {
-    if (delta) {
-      flush();
-      pending = { delta, delay: 7 };
-    } else pending!.delay += 7;
-  }
-  flush();
-  return writer.finish();
-}
+const EXACT: GifSettings = { colors: 256, dither: 0, lossy: 0 };
+const { kernel, reference } = await engines();
 
 const decodeAll = (gif: Uint8Array) => {
   const decoder = new GifDecoder(gif);
   return decoder.frames.map((_, i) => decoder.render(i).slice());
 };
 
-describe('GIF', () => {
+describe.each([['kernel', kernel], ['reference', reference]])('GIF made by the %s', (_, engine) => {
+  function encode(frames: Uint32Array[], width: number, height: number, settings: GifSettings, tolerance = 0, sharing = true) {
+    const all = { x: 0, y: 0, width, height };
+    const screen = engine.screen(width, height, 0);
+    const shown = engine.screen(width, height, tolerance);
+    let writer: GifWriter | null = null;
+    let pending: { delta: Delta; delay: number } | null = null;
+    const flush = () => pending && writer!.add({ ...pending.delta, delay: pending.delay }, engine.gif(pending.delta, settings));
+    for (const frame of frames) {
+      screen.draw(frame);
+      if (!writer) {
+        const palette = sharing ? engine.palette(screen, SHARED_COLORS) : null;
+        engine.share(palette);
+        writer = new GifWriter(width, height, palette?.rgb ?? null);
+      }
+      const delta = shown.follow(screen, all);
+      if (delta) {
+        flush();
+        pending = { delta, delay: 7 };
+      } else pending!.delay += 7;
+    }
+    flush();
+    screen.free();
+    shown.free();
+    return writer!.finish();
+  }
+
   it('is lossless when the colours fit, and ffmpeg agrees with our decoder', () => {
     const width = 161;
     const height = 97;
@@ -76,7 +84,7 @@ describe('GIF', () => {
     const width = 480;
     const height = 300;
     const frames = Array.from({ length: 24 }, (_, i) => screenFrame(width, height, i / 12, 2));
-    const run = (settings: FrameSettings, tolerance: number) => {
+    const run = (settings: GifSettings, tolerance: number) => {
       const gif = encode(frames, width, height, settings, tolerance);
       const out = ffmpegFrames(gif, 'gif', width, height);
       return { size: gif.length, quality: out.reduce((s, f, i) => s + psnr(f, frames[i]), 0) / out.length };
@@ -84,7 +92,6 @@ describe('GIF', () => {
     const high = run({ colors: 256, dither: 1, lossy: 0 }, 2);
     const middle = run({ colors: 200, dither: 0.5, lossy: 12 }, 4);
     const low = run({ colors: 64, dither: 0, lossy: 36 }, 10);
-    console.log('high', high, 'middle', middle, 'low', low);
     expect(high.quality).toBeGreaterThan(36);
     expect(middle.quality).toBeGreaterThan(30);
     expect(low.quality).toBeGreaterThan(22);
@@ -123,13 +130,12 @@ describe('GIF', () => {
   });
 
   it('lets slow fades through', () => {
-    const tracker = new DeltaTracker(4, 4, 5);
-    const replay = new DeltaReplayer(4, 4);
+    const screen = engine.screen(4, 4, 5);
+    const replay = engine.screen(4, 4, 0);
     for (let v = 0; v <= 200; v++) {
-      const frame = new Uint32Array(16).fill(rgb(v, v, v));
-      const delta = tracker.next(frame);
-      if (delta) replay.apply(delta);
-      expect(Math.abs((replay.frame[0] & 255) - v)).toBeLessThanOrEqual(5);
+      const change = screen.draw(new Uint32Array(16).fill(rgb(v, v, v)));
+      if (change) replay.apply(change);
+      expect(Math.abs((replay.pixels()[0] & 255) - v)).toBeLessThanOrEqual(5);
     }
   });
 
@@ -148,20 +154,6 @@ describe('GIF', () => {
     expect(out[110]).toBe(rgb(228, 87, 46));
   });
 
-  it('reads files made by another encoder', async () => {
-    const { execFileSync } = await import('node:child_process');
-    const gif = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x120:rate=10:duration=2', '-f', 'gif', '-'], { maxBuffer: 1 << 26 });
-    const ours = decodeAll(gif);
-    const theirs = ffmpegFrames(gif, 'gif', 160, 120);
-    expect(ours).toHaveLength(theirs.length);
-    ours.forEach((f, i) => expect(worst(f, theirs[i])).toBe(0));
-    const decoder = new GifDecoder(gif);
-    expect(decoder.duration).toBeCloseTo(2, 1);
-    // seeking backwards gives the same picture as playing forwards
-    decoder.render(15);
-    expect(worst(decoder.render(4), theirs[4])).toBe(0);
-  });
-
   it('rejects or survives broken input instead of hanging', () => {
     expect(() => new GifDecoder(new Uint8Array(0))).toThrow(GifError);
     expect(() => new GifDecoder(new TextEncoder().encode('GIF89a plus nonsense'))).toThrow(GifError);
@@ -176,6 +168,22 @@ describe('GIF', () => {
         expect(error).toBeInstanceOf(GifError);
       }
     }
+  });
+});
+
+describe('GIF files', () => {
+  it('reads files made by another encoder', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const gif = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x120:rate=10:duration=2', '-f', 'gif', '-'], { maxBuffer: 1 << 26 });
+    const ours = decodeAll(gif);
+    const theirs = ffmpegFrames(gif, 'gif', 160, 120);
+    expect(ours).toHaveLength(theirs.length);
+    ours.forEach((f, i) => expect(worst(f, theirs[i])).toBe(0));
+    const decoder = new GifDecoder(gif);
+    expect(decoder.duration).toBeCloseTo(2, 1);
+    // seeking backwards gives the same picture as playing forwards
+    decoder.render(15);
+    expect(worst(decoder.render(4), theirs[4])).toBe(0);
   });
 
   it('grows its buffer', () => {

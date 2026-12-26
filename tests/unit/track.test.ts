@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { find, type Grey, crop, Tracker } from '~/media/track.ts';
-import { randomizer } from './helpers.ts';
+import type { Grey } from '~/engine/types.ts';
+import { crop, Tracker } from '~/media/track.ts';
+import { engines, randomizer } from './helpers.ts';
 
 const WIDTH = 320;
 /** A tall page of text-like lines, all of the same height but with different words. */
@@ -23,20 +24,22 @@ const view = (whole: Grey, scroll: number, noise = 0): Grey => {
   return image;
 };
 
-describe('following an area', () => {
+const { kernel, reference } = await engines();
+
+describe.each([['kernel', kernel], ['reference', reference]])('following an area with the %s', (_, engine) => {
   const whole = page(1600);
 
   it('finds a patch anywhere, down to the pixel', () => {
     const image = view(whole, 100);
     for (const [x, y] of [[20, 26], [101, 77], [31, 150]]) {
-      const match = find(view(whole, 100, 20), crop(image, x, y, 80, 20), { x: 0, y: 0 });
+      const match = engine.find(view(whole, 100, 20), crop(image, x, y, 80, 20), { x: 0, y: 0 });
       expect([match.x, match.y]).toEqual([x, y]);
     }
   });
 
   it('follows a line of text while the page scrolls in uneven jumps', () => {
     const box = { x: 14, y: 120, width: 120, height: 14 };
-    const tracker = new Tracker(view(whole, 300), box);
+    const tracker = new Tracker(engine, view(whole, 300), box);
     let scroll = 300;
     for (const jump of [0, 3, 17, 31, 40, -12, -55, 8, 0]) {
       scroll += jump;
@@ -48,7 +51,7 @@ describe('following an area', () => {
   });
 
   it('waits at the edge once the area has scrolled away, and picks it up when it returns', () => {
-    const tracker = new Tracker(view(whole, 300), { x: 14, y: 60, width: 160, height: 26 });
+    const tracker = new Tracker(engine, view(whole, 300), { x: 14, y: 60, width: 160, height: 26 });
     for (const scroll of [320, 340]) expect(tracker.next(view(whole, scroll)).seen).toBe(true);
     // Only a sliver is left at the top. It still has to be covered.
     expect(tracker.next(view(whole, 382))).toMatchObject({ seen: false, y: 0 });
@@ -59,7 +62,7 @@ describe('following an area', () => {
   });
 
   it('does not mistake other text for the one it lost', () => {
-    const tracker = new Tracker(view(whole, 300), { x: 14, y: 60, width: 160, height: 26 });
+    const tracker = new Tracker(engine, view(whole, 300), { x: 14, y: 60, width: 160, height: 26 });
     for (let scroll = 600; scroll < 1400; scroll += 37) expect(tracker.next(view(whole, scroll)).seen).toBe(false);
   });
 });

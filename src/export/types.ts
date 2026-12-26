@@ -33,8 +33,11 @@ export type ExportProblem =
   | 'encoder'
   | 'broken';
 
+/** Whether frames are drawn and compared by the processor or by the graphics card. */
+export type Drawing = 'auto' | 'cpu' | 'gpu';
+
 export type ExportRequest =
-  | { type: 'start'; files: Blob[]; project: Project; settings: ExportSettings; memory: number; workers: number }
+  | { type: 'start'; files: Blob[]; project: Project; settings: ExportSettings; memory: number; workers: number; drawers: number; drawing: Drawing }
   | { type: 'cancel' };
 
 export type ExportReply =

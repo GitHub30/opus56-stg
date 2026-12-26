@@ -1,9 +1,8 @@
+import { type Area, type Delta, type Engine, type GifFrame, type Screen, SHARED_COLORS } from '../engine/types.ts';
 import type { FrameJob, FrameResult, FrameTold } from './frame.worker.ts';
-import type { PictureReel, Size } from './frames.ts';
-import { type Delta, DeltaTracker } from './gif/delta.ts';
-import { GLOBAL_COLORS } from './gif/frame.ts';
+import type { Size } from './frames.ts';
 import { rung } from './gif/quality.ts';
-import { buildPalette } from './gif/palette.ts';
+import type { PictureReel } from './reel.ts';
 import { GifWriter } from './gif/writer.ts';
 import { ApngWriter } from './png.ts';
 import { Pool } from './pool.ts';
@@ -20,13 +19,6 @@ export interface AnimationOutcome {
   frames: number;
 }
 
-interface Box {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
 /** What differs between the formats: how a frame is compressed, how time is counted, and how files are put together. */
 interface Recipe {
   /** Clock ticks per second. */
@@ -37,30 +29,30 @@ interface Recipe {
   /** Frames have to start at even positions. */
   even: boolean;
   job(delta: Delta): FrameJob;
-  open(size: Size, first: Uint32Array, tell: (message: FrameTold) => void): {
+  open(size: Size, first: Screen, tell: (message: FrameTold) => void): {
     readonly size: number;
-    add(box: Box, ticks: number, result: FrameResult): void;
+    add(area: Area, ticks: number, result: FrameResult): void;
     /** Shows the same picture for longer. */
     hold(ticks: number): void;
     finish(): Blob;
   };
 }
 
-function recipe(format: AnimationFormat, quality: number): Recipe {
+function recipe(engine: Engine, format: AnimationFormat, quality: number): Recipe {
   if (format === 'gif') {
     const { tolerance, ...settings } = rung(quality);
     return {
       ticks: 100, longest: 65535, tolerance, even: false,
       job: (delta) => ({ kind: 'gif', delta, settings }),
       open({ width, height }, first, tell) {
-        const palette = buildPalette(first, null, Math.min(GLOBAL_COLORS, settings.colors), true);
-        tell({ palette: palette.rgb, exact: palette.exact });
+        const palette = engine.palette(first, Math.min(SHARED_COLORS, settings.colors));
+        tell({ palette });
         const writer = new GifWriter(width, height, palette.rgb);
         return {
           get size() {
             return writer.size;
           },
-          add: (box, delay, result) => writer.add({ ...box, delay }, (result as { gif: never }).gif),
+          add: (area, delay, result) => writer.add({ ...area, delay }, (result as { gif: GifFrame }).gif),
           hold: (delay) => writer.pause(delay),
           finish: () => new Blob([writer.finish()], { type: 'image/gif' }),
         };
@@ -76,20 +68,20 @@ function recipe(format: AnimationFormat, quality: number): Recipe {
       : { kind: 'apng', delta, step: Math.max(1, Math.round((1 - quality) ** 1.3 * 40)) },
     open({ width, height }) {
       const writer = webp ? new WebpWriter(width, height) : new ApngWriter(width, height);
-      let last: { box: Box; result: Extract<FrameResult, { data: unknown }> } | null = null;
-      const add = (box: Box, duration: number, result: Extract<FrameResult, { data: unknown }>) => {
-        last = { box, result };
+      let last: { area: Area; result: Extract<FrameResult, { data: unknown }> } | null = null;
+      const add = (area: Area, duration: number, result: Extract<FrameResult, { data: unknown }>) => {
+        last = { area, result };
         const { data, blend } = result;
-        if (writer instanceof WebpWriter) writer.add({ ...box, duration, blend, file: data });
-        else writer.add({ ...box, duration, blend, data });
+        if (writer instanceof WebpWriter) writer.add({ ...area, duration, blend, file: data });
+        else writer.add({ ...area, duration, blend, data });
       };
       return {
         get size() {
           return writer.size;
         },
-        add: (box, duration, result) => add(box, duration, result as Extract<FrameResult, { data: unknown }>),
+        add: (area, duration, result) => add(area, duration, result as Extract<FrameResult, { data: unknown }>),
         // Only an APNG can get here, after a minute without change. Drawing the same thing again is harmless.
-        hold: (duration) => last && add(last.box, duration, last.result),
+        hold: (duration) => last && add(last.area, duration, last.result),
         finish: () => writer.finish(),
       };
     },
@@ -124,14 +116,16 @@ export const forecast = (first: number, rest: number, done: number): number => (
 export class AnimationEncoder {
   private readonly pool: Pool<FrameJob, FrameResult>;
 
-  constructor(private readonly format: AnimationFormat, workers: number) {
+  constructor(private readonly engine: Engine, private readonly format: AnimationFormat, workers: number) {
     this.pool = new Pool(() => new Worker(new URL('./frame.worker.ts', import.meta.url), { type: 'module' }), workers);
+    this.pool.tell({ kernel: engine.module } satisfies FrameTold);
   }
 
   async encode(reel: PictureReel, quality: number, limit: number, progress: (done: number) => void, cancelled: () => boolean): Promise<AnimationOutcome> {
     const { width, height } = reel.size;
-    const { ticks, longest, tolerance, even, job, open } = recipe(this.format, quality);
-    const tracker = new DeltaTracker(width, height, tolerance);
+    const { ticks, longest, tolerance, even, job, open } = recipe(this.engine, this.format, quality);
+    /** What someone who watches the file sees. */
+    const shown = this.engine.screen(width, height, tolerance);
     let writer!: ReturnType<Recipe['open']>;
     let writing: Promise<unknown> = Promise.resolve();
     let failure: { error: unknown } | null = null;
@@ -159,10 +153,10 @@ export class AnimationEncoder {
       writing.catch((error: unknown) => (failure ??= { error }));
     };
 
-    await reel.play(async ({ index, count, duration, pixels }) => {
+    await reel.play(async ({ index, count, duration, screen, area }) => {
       if (failure || cancelled()) return false;
-      if (index === 0) writer = open(reel.size, pixels!, (message) => this.pool.tell(message));
-      const delta = pixels && tracker.next(pixels);
+      if (index === 0) writer = open(reel.size, screen, (message) => this.pool.tell(message));
+      const delta = area && shown.follow(screen, area);
       if (delta) {
         await flush();
         pending = { delta: even ? alignEven(delta) : delta, from: Math.round(clock * ticks) };
@@ -177,7 +171,7 @@ export class AnimationEncoder {
         if (writer.size > limit || (hopeless > 6 && done > 0.25)) return false;
       }
       return true;
-    });
+    }).finally(() => shown.free());
 
     const whole = clock > reel.duration - 0.5 / reel.fps;
     if (whole && !cancelled()) await flush();

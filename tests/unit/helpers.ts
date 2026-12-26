@@ -2,6 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createReference } from '~/engine/reference/index.ts';
+import type { Engine } from '~/engine/types.ts';
+import { instantiate } from '~/engine/wasm.ts';
 
 export const rgb = (r: number, g: number, b: number) => (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
 
@@ -80,4 +83,9 @@ export function worst(a: Uint32Array, b: Uint32Array): number {
   for (let i = 0; i < a.length; i++)
     for (const shift of [0, 8, 16]) most = Math.max(most, Math.abs(((a[i] >> shift) & 255) - ((b[i] >> shift) & 255)));
   return most;
+}
+
+/** Both versions of the engine. The kernel is read from the file that the site ships. */
+export async function engines(): Promise<{ kernel: Engine; reference: Engine }> {
+  return { kernel: await instantiate(readFileSync(new URL('../../src/engine/kernel.wasm', import.meta.url))), reference: createReference() };
 }

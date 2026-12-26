@@ -29,47 +29,6 @@ const words = (...values: number[]) => {
 };
 const halves = (...values: number[]) => Uint8Array.from(values.flatMap((v) => [v >> 8, v & 255]));
 
-/** Prediction that costs least according to PNG's usual rule of thumb: the smallest sum of absolute differences. */
-export function filterRows(pixels: Uint8Array, width: number, height: number, depth: number): Uint8Array<ArrayBuffer> {
-  const stride = width * depth;
-  const out = new Uint8Array((stride + 1) * height);
-  const zero = new Uint8Array(stride);
-  const tries = [0, 1, 2, 4].map((type) => ({ type, row: new Uint8Array(stride) }));
-  for (let y = 0; y < height; y++) {
-    const now = pixels.subarray(y * stride, (y + 1) * stride);
-    const up = y > 0 ? pixels.subarray((y - 1) * stride, y * stride) : zero;
-    let best = tries[0];
-    let least = Infinity;
-    for (const attempt of tries) {
-      const { type, row } = attempt;
-      let sum = 0;
-      for (let i = 0; i < stride; i++) {
-        const left = i >= depth ? now[i - depth] : 0;
-        let guess = 0;
-        if (type === 1) guess = left;
-        else if (type === 2) guess = up[i];
-        else if (type === 4) {
-          const corner = i >= depth ? up[i - depth] : 0;
-          const p = left + up[i] - corner;
-          const [a, b, c] = [Math.abs(p - left), Math.abs(p - up[i]), Math.abs(p - corner)];
-          guess = a <= b && a <= c ? left : b <= c ? up[i] : corner;
-        }
-        const value = (now[i] - guess) & 255;
-        row[i] = value;
-        sum += value < 128 ? value : 256 - value;
-        if (sum >= least) break;
-      }
-      if (sum < least) {
-        least = sum;
-        best = attempt;
-      }
-    }
-    out[y * (stride + 1)] = best.type;
-    out.set(best.row, y * (stride + 1) + 1);
-  }
-  return out;
-}
-
 export async function deflate(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
   const stream = new Blob([data]).stream().pipeThrough(new CompressionStream('deflate'));
   return new Uint8Array(await new Response(stream).arrayBuffer());

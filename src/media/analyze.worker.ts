@@ -1,7 +1,8 @@
 import { newProject, turnedSize, type Path, type Rect } from '../editor/project.ts';
 import { renderFrame } from '../editor/render.ts';
+import { type Grey, loadEngine } from '../engine/index.ts';
 import { type Frame, openMedia, type MediaFile } from './source.ts';
-import { toGrey, Tracker, type Grey } from './track.ts';
+import { Tracker } from './track.ts';
 
 export type AnalyzeRequest =
   | { type: 'open'; files: Blob[] }
@@ -22,35 +23,20 @@ export type AnalyzeReply =
 
 const reply = (message: AnalyzeReply, transfer: Transferable[] = []) => postMessage(message, { transfer });
 
+const loading = loadEngine();
 let media: Promise<MediaFile>;
 const stopped = new Set<number>();
 
 /** Most frames looked at in one survey. A very long recording is sampled more thinly. */
 const MOST_SAMPLES = 6000;
-const TILE = 8;
-
-/** The strongest change in any small tile. An average over the frame would miss a blinking cursor. */
-function change(a: Grey, b: Grey): number {
-  let most = 0;
-  for (let y = 0; y + TILE <= a.height; y += TILE)
-    for (let x = 0; x + TILE <= a.width; x += TILE) {
-      let sum = 0;
-      for (let row = 0; row < TILE; row++) {
-        const p = (y + row) * a.width + x;
-        for (let i = 0; i < TILE; i++) sum += Math.abs(a.data[p + i] - b.data[p + i]);
-      }
-      if (sum > most) most = sum;
-    }
-  return most / (TILE * TILE);
-}
 
 async function survey({ id, thumbs, thumbHeight }: Extract<AnalyzeRequest, { type: 'survey' }>) {
-  const file = await media;
+  const [engine, file] = await Promise.all([loading, media]);
   const rate = Math.min(10, Math.max(2, file.frameRate), MOST_SAMPLES / file.duration);
   const count = Math.max(1, Math.floor(file.duration * rate));
   const times = Array.from({ length: count }, (_, i) => i / rate);
   const width = 160;
-  const height = Math.max(TILE, Math.round((width * file.height) / file.width));
+  const height = Math.max(8, Math.round((width * file.height) / file.width));
   const look = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true, alpha: false })!;
   look.imageSmoothingQuality = 'medium';
   const thumbWidth = Math.max(1, Math.round((thumbHeight * file.width) / file.height));
@@ -64,8 +50,8 @@ async function survey({ id, thumbs, thumbHeight }: Extract<AnalyzeRequest, { typ
     if (stopped.has(id)) return void frame?.close();
     if (frame) {
       frame.draw(look, width, height);
-      const grey = toGrey(look.getImageData(0, 0, width, height).data, width, height);
-      if (before) values[index] = change(before, grey);
+      const grey = engine.grey(look.getImageData(0, 0, width, height).data, width, height);
+      if (before) values[index] = engine.change(before, grey);
       before = grey;
       if (index >= nextThumb) {
         const thumb = new OffscreenCanvas(thumbWidth, thumbHeight);
@@ -97,7 +83,7 @@ const STRETCH = 1.2;
  * two looks.
  */
 async function track({ id, rect, time, from, to, turns, flip }: Extract<AnalyzeRequest, { type: 'track' }>) {
-  const file = await media;
+  const [engine, file] = await Promise.all([loading, media]);
   const project = { ...newProject(file.duration), turns, flip };
   const turned = turnedSize(project, file.width, file.height);
   const scale = Math.min(1, TRACK_SIZE / Math.max(turned.width, turned.height));
@@ -106,7 +92,7 @@ async function track({ id, rect, time, from, to, turns, flip }: Extract<AnalyzeR
   const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true, alpha: false })!;
   const look = (frame: Frame): Grey => {
     renderFrame(context, frame, project, file);
-    return toGrey(context.getImageData(0, 0, width, height).data, width, height);
+    return engine.grey(context.getImageData(0, 0, width, height).data, width, height);
   };
 
   // The patch needs some surroundings to be recognisable, at least when the marked area is small.
@@ -144,14 +130,14 @@ async function track({ id, rect, time, from, to, turns, flip }: Extract<AnalyzeR
     if (first === null) {
       first = grey;
       firstTime = frame.time;
-      forward.tracker = new Tracker(grey, box);
+      forward.tracker = new Tracker(engine, grey, box);
       points.push({ t: frame.time, dx: 0, dy: 0 });
     } else follow(forward.tracker!, grey, frame.time);
   }
   if (!first) throw new Error('There is no frame at that moment');
 
   // Frames only decode forwards, so the way back is read in short stretches, each turned around in memory.
-  const backward = new Tracker(first, box);
+  const backward = new Tracker(engine, first, box);
   for (let end = firstTime; end > from + 1e-4; end -= STRETCH) {
     const stretch: { grey: Grey; t: number }[] = [];
     for await (const frame of file.frames(Math.max(from, end - STRETCH), end)) {

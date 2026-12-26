@@ -1,7 +1,7 @@
-import type { ByteSink } from '../bytes.ts';
+import type { ByteSink } from '../../export/bytes.ts';
 
 /**
- * GIF's variable-width LZW, exact or lossy.
+ * GIF's variable-width LZW, exact or lossy. Twin of kernel/src/lzw.rs.
  *
  * Lossy mode follows the idea behind gifsicle's --lossy: when the dictionary has no exact continuation, accept one
  * whose colour is close enough. Runs get longer, codes get fewer, and the picture picks up a little noise. The error of
@@ -31,9 +31,6 @@ export interface Lossy {
   /** Index that lets the previous frame show through, or -1. */
   transparent: number;
 }
-
-/** Weighted squared distance. A uniform difference of d scores 9d². */
-export const colorCost = (dr: number, dg: number, db: number) => 2 * dr * dr + 4 * dg * dg + 3 * db * db;
 
 export function lzwEncode(sink: ByteSink, pixels: Uint8Array, minCodeSize: number, lossy: Lossy | null = null): void {
   const clear = 1 << minCodeSize;

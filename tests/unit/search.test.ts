@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reshape, search, type Priority, type Trial } from '~/export/search.ts';
+import { nextBitrate, type Pass, reshape, search, type Priority, type Trial } from '~/export/search.ts';
 import { randomizer } from './helpers.ts';
 
 /** A made-up clip: how its file size depends on the trial. Real clips differ a lot, so the parameters are varied. */
@@ -101,5 +101,39 @@ describe('size search', () => {
     const { result, trials } = await run({ ...typical, bytes: 5e12 }, 1e6);
     expect(result).toBeNull();
     expect(trials.length).toBeLessThanOrEqual(9);
+  });
+});
+
+describe('video bitrate', () => {
+  /** Plays the passes the exporter makes against an encoder that answers with `sizeAt`. */
+  const passes = (sizeAt: (bitrate: number) => number, first: number, limit: number, most = Infinity) => {
+    const made: Pass[] = [];
+    let bitrate: number | null = first;
+    while (bitrate !== null && made.length < 5) {
+      const bytes = sizeAt(bitrate);
+      made.push({ bitrate, bytes });
+      if (bytes <= limit && bytes >= limit * 0.955) break;
+      bitrate = nextBitrate(made, limit * 0.98, most);
+    }
+    return made;
+  };
+
+  it('lands just below the limit whether the encoder overshoots, undershoots or answers sluggishly', () => {
+    for (const factor of [0.5, 0.8, 1, 1.3, 2])
+      for (const power of [0.5, 0.8, 1, 1.2]) {
+        const made = passes((b) => factor * 1e6 * (b / 1e6) ** power, 1e6, 1e6);
+        const last = made[made.length - 1].bytes / 1e6;
+        expect(last, `factor ${factor}, power ${power}: ${made.map((m) => (m.bytes / 1e6).toFixed(3))}`).toBeLessThanOrEqual(1);
+        expect(last, `factor ${factor}, power ${power}`).toBeGreaterThanOrEqual(0.955);
+        expect(made.length).toBeLessThanOrEqual(5);
+      }
+  });
+
+  it('stops once more bits change nothing', () => {
+    expect(passes((b) => Math.min(300_000, b / 4), 1e6, 10e6).length).toBeLessThanOrEqual(3);
+  });
+
+  it('never asks for more than the most that makes sense', () => {
+    expect(passes((b) => b / 10, 1e6, 10e6, 2e6).map((m) => m.bitrate)).toEqual([1e6, 2e6]);
   });
 });

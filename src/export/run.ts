@@ -2,7 +2,7 @@ import { signal } from '@preact/signals';
 import { canEncodeVideo } from 'mediabunny';
 import type { Project } from '../editor/project.ts';
 import type { FormatId } from './limits.ts';
-import type { Attempt, ExportProblem, ExportReply, ExportRequest, ExportSettings } from './types.ts';
+import type { Attempt, Drawing, ExportProblem, ExportReply, ExportRequest, ExportSettings } from './types.ts';
 
 export type Outcome =
   | { ok: true; blob: Blob; result: Attempt; frames: number; duration: number; note: 'opus-in-mp4' | null }
@@ -15,6 +15,12 @@ const touch = () => matchMedia('(hover: none)').matches;
 function spareMemory(): number {
   const { deviceMemory = 4 } = navigator as Navigator & { deviceMemory?: number };
   return Math.min(touch() ? 96 : 384, deviceMemory * 48) * MIB;
+}
+
+/** Which way frames are drawn is found out by trying, unless someone who looks for a problem has set it by hand. */
+function drawing(): Drawing {
+  const wish = localStorage.getItem('kurokorec:drawing');
+  return wish === 'cpu' || wish === 'gpu' ? wish : 'auto';
 }
 
 /** One export, from the first attempt to the finished file. */
@@ -39,7 +45,9 @@ export class ExportRun {
       this.end({ ok: false, problem: 'broken' });
     };
     const workers = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
-    this.worker.postMessage({ type: 'start', files, project, settings, memory: spareMemory(), workers } satisfies ExportRequest);
+    // Every one of these has a decoder and a canvas of its own.
+    const drawers = Math.min(workers, touch() ? 2 : 4);
+    this.worker.postMessage({ type: 'start', files, project, settings, memory: spareMemory(), workers, drawers, drawing: drawing() } satisfies ExportRequest);
   }
 
   private end(outcome: Outcome) {
