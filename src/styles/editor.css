@@ -160,6 +160,8 @@ progress:indeterminate::-moz-progress-bar { background: transparent; }
 
 /* Dialogs */
 .dialog { --most: 560px; --side: 22px; --below: 22px; width: min(var(--most), calc(100% - 24px)); max-width: none; max-height: calc(100dvh - 24px); margin: auto; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-large); background: var(--surface); color: var(--ink); box-shadow: 0 24px 80px rgb(0 0 0 / 40%); overscroll-behavior: contain; scrollbar-width: thin; }
+/* At the top, where they do not cover the buttons. */
+.dialog .toasts { inset: calc(16px + env(safe-area-inset-top)) 0 auto; }
 .dialog::backdrop { background: rgb(8 10 9 / 62%); }
 .dialog__box { padding: 14px var(--side) var(--below); }
 .dialog__head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 calc(-1 * var(--side)); padding: 0 12px 6px var(--side); background: var(--surface); }

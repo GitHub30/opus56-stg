@@ -1,6 +1,11 @@
 import type { AppMessages } from '../en/app.ts';
 
 export const app: AppMessages = {
+  stay: {
+    recording: '正在录制，请先停止录制。',
+    export: '导出尚未完成。如果不需要了，请先点击“取消”。',
+    file: '导出的文件还没有保存。请先保存，或关闭此对话框。',
+  },
   record: {
     noSystemAudio: '浏览器没有提供声音，因此本次录制不含系统声音。',
     notFound: '没有找到摄像头。',

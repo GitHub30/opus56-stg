@@ -103,7 +103,10 @@ export function BoardScreen({ session, onCancel }: { session: Session; onCancel:
   const start = async () => {
     await session.recordStream(canvas.current!.captureStream(), 0);
     const now = session.phase.value;
-    if (now.name === 'recording' && onlyDrawing) now.recorder.pause();
+    if (now.name !== 'recording') return;
+    if (onlyDrawing) now.recorder.pause();
+    // A canvas is only captured when it is painted, and the empty board is part of the recording.
+    else repaint();
   };
 
   return (

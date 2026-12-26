@@ -1,7 +1,8 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { page } from '../i18n/index.ts';
 import { IconClose } from './icons.tsx';
+import { dialogs, Toasts } from './toast.tsx';
 
 export interface Option<T> {
   value: T;
@@ -123,11 +124,13 @@ export function Swatches({ label, names, value, onChange }: { label: string; nam
   );
 }
 
-export function Dialog({ title, onClose, locked, class: className = '', children }: {
+export function Dialog({ title, onClose, locked, careful, class: className = '', children }: {
   title: string;
   onClose: () => void;
-  /** While something is running, a stray click or Escape does not close it. */
+  /** Nothing closes it while something is running. */
   locked?: boolean;
+  /** A stray click beside it does not close it, since something would be lost. */
+  careful?: boolean;
   class?: string;
   children: ComponentChildren;
 }) {
@@ -142,16 +145,26 @@ export function Dialog({ title, onClose, locked, class: className = '', children
       before?.focus?.();
     };
   }, []);
+  useLayoutEffect(() => {
+    dialogs.value = [...dialogs.peek(), id];
+    return () => void (dialogs.value = dialogs.peek().filter((other) => other !== id));
+  }, []);
   return (
     <dialog
-      ref={dialog} class={`dialog ${className}`} aria-labelledby={id}
+      ref={dialog} class={`dialog ${className}`} aria-labelledby={id} closedby={locked ? 'none' : 'closerequest'}
       onCancel={(event) => {
         // Closing is up to the owner, so that its state and the element never disagree.
         event.preventDefault();
         if (!locked) onClose();
       }}
+      onClose={() => {
+        // A second Escape closes it whatever the answer to the first one was, where `closedby` is not known.
+        if (!dialog.current?.isConnected) return;
+        if (locked) dialog.current.showModal();
+        else onClose();
+      }}
       onPointerDown={(event) => {
-        if (event.target === dialog.current && !locked) onClose();
+        if (event.target === dialog.current && !locked && !careful) onClose();
       }}
     >
       <div class="dialog__box">
@@ -161,6 +174,7 @@ export function Dialog({ title, onClose, locked, class: className = '', children
         </header>
         {children}
       </div>
+      <Toasts dialog={id} />
     </dialog>
   );
 }

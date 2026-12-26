@@ -44,7 +44,7 @@ interface Made {
 async function exportAnimation(job: ExportRequest, media: MediaFile, format: AnimationFormat): Promise<void> {
   const { project, settings } = job;
   const duration = outputDuration(project.segments);
-  let fps = Math.min(settings.fps, 50, Math.max(1, media.frameRate * fastest(job)));
+  let fps = Math.min(settings.fps, 50, media.frameRate * fastest(job));
   let { width } = resultSize(project, media, settings.width, 1, false);
   if (format === 'gif' && settings.gif) {
     fps = Math.min(fps, (settings.gif.frames - 1) / duration);
@@ -59,7 +59,7 @@ async function exportAnimation(job: ExportRequest, media: MediaFile, format: Ani
   const attempt = async (trial: Trial, number: number, limit: number): Promise<{ made: Made | null; bytes: number; again?(): number }> => {
     const size = resultSize(project, media, width, trial.scale, false);
     if (!reel || reel.fps !== trial.fps || reel.size.width !== size.width || reel.size.height !== size.height)
-      reel = new PictureReel(engine, drawers, project, entries ?? [], size, trial.fps, job.memory);
+      reel = new PictureReel(engine, drawers, project, media.frameRate, entries ?? [], size, trial.fps, job.memory);
     const { file, bytes, again, frames } = await encoder.encode(reel, trial.quality, limit, progressFor(number));
     const attempt: Attempt = { number, bytes, fits: file !== null && bytes <= limit, ...size, fps: trial.fps, quality: trial.quality };
     send({ type: 'attempt', attempt });
@@ -102,7 +102,7 @@ const fastest = (job: ExportRequest) => Math.max(1, ...job.project.segments.filt
 async function exportVideo(job: ExportRequest, media: MediaFile, container: 'mp4' | 'webm'): Promise<void> {
   const { project, settings } = job;
   const duration = outputDuration(project.segments);
-  const fps = Math.min(settings.fps, 60, Math.max(1, Math.round(media.frameRate * fastest(job))));
+  const fps = Math.min(settings.fps, 60, Math.round(media.frameRate * fastest(job)));
   const sizeOf = (scale: number) => resultSize(project, media, settings.width, scale, true);
   const whole = sizeOf(1);
   const plan = await planVideo(container, media, settings.sound, whole, settings.limit === null ? Infinity : (settings.limit * 8) / duration);

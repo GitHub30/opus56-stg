@@ -81,4 +81,11 @@ await run('quarters.webm', [
   '-f', 'lavfi', '-i', 'color=c=0xd02020:s=160x100:r=25:d=4,pad=320:200:0:0:0x20a040,drawbox=0:100:160:100:0x2050d0:fill,drawbox=160:100:160:100:0xe0c020:fill[a];color=c=white:s=8x200:r=25:d=4[b];[a][b]overlay=x=n*3:y=0',
   '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=4', '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuv420p', '-b:v', '0', '-crf', '24', '-g', '50', '-c:a', 'libopus', '-b:a', '48k', '-shortest',
 ]);
+// What phones and films bring along: no frames at all for three seconds because nothing moves, times that are rounded to
+// milliseconds, and surround sound at an unusual rate, of which only the speaker in the middle has something to say.
+await run('film.mkv', [
+  '-f', 'lavfi', '-i', "color=c=0x1c3a5e:s=320x200:r=30:d=4[a];color=c=white:s=12x200:r=30:d=4[b];[a][b]overlay=x='if(lt(t,0.5),t*240,if(lt(t,3.5),120,120+(t-3.5)*240))':y=0,select='lt(t,0.5)+gte(t,3.5)'",
+  '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=22050:duration=4,volume=4,pan=5.1|FC=c0', '-fps_mode', 'passthrough',
+  '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuv420p', '-b:v', '0', '-crf', '24', '-c:a', 'aac', '-b:a', '64k',
+]);
 console.log('Done.');

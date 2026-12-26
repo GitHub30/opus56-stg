@@ -1,6 +1,11 @@
 import type { AppMessages } from '../en/app.ts';
 
 export const app: AppMessages = {
+  stay: {
+    recording: '録画中です。先に録画を終えてください。',
+    export: '書き出しの途中です。やめる場合は、先に「中止」を押してください。',
+    file: '書き出したファイルがまだ保存されていません。先に保存するか、この画面を閉じてください。',
+  },
   record: {
     noSystemAudio: 'ブラウザから音声が渡されなかったため、システム音声なしで録画しています。',
     notFound: 'カメラが見つかりません。',

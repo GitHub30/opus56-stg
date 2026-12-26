@@ -53,7 +53,7 @@ const MOST_SAMPLES = 6000;
 
 async function survey({ id, thumbs, thumbHeight }: Extract<AnalyzeRequest, { type: 'survey' }>) {
   const [engine, file] = await Promise.all([loading, media]);
-  const rate = Math.min(10, Math.max(2, file.frameRate), MOST_SAMPLES / file.duration);
+  const rate = Math.min(10, MOST_SAMPLES / file.duration);
   const count = Math.max(1, Math.floor(file.duration * rate));
   const times = Array.from({ length: count }, (_, i) => i / rate);
   const width = 160;
@@ -206,7 +206,7 @@ async function track({ id, rects, span, turns, flip }: Extract<AnalyzeRequest, {
 
   // Frames only decode forwards, so the way back is read in short stretches, each turned around in memory.
   for (const [i, trail] of trails.entries()) trail.turnAround(new Tracker(engine, first, patches[i]));
-  const stretch = Math.max(0.5, HELD / (width * height) / Math.max(1, file.frameRate));
+  const stretch = Math.max(0.5, HELD / (width * height) / file.frameRate);
   const earliest = Math.max(0, Math.min(span.from, span.before));
   for (let end = firstTime; end > earliest + 1e-4;) {
     // What lies beyond the time that was asked for is often not needed, so it is read in small steps.
@@ -214,7 +214,7 @@ async function track({ id, rects, span, turns, flip }: Extract<AnalyzeRequest, {
     const held: { grey: Grey; t: number }[] = [];
     for await (const frame of file.frames(start, end)) {
       // The first one may have started before this stretch, and belongs to the next one then.
-      const early = frame.time < start && frame.time > earliest;
+      const early = frame.time < start - 1e-4 && frame.time > earliest;
       if (!early && frame.time < end - 1e-4) held.push({ grey: look(frame), t: frame.time });
       frame.close();
       if (stopped.has(id)) return;

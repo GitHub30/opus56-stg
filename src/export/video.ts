@@ -15,7 +15,8 @@ export interface VideoPlan {
   video: VideoCodec;
   /** Whether the encoder can be told how good each frame has to be, instead of how many bits it may use. */
   exact: boolean;
-  audio: { codec: AudioCodec; bitrate: number; channels: number; sampleRate: number } | null;
+  /** `sampleRate` is that of the footage, `encoded` the one in the file. */
+  audio: { codec: AudioCodec; bitrate: number; channels: number; sampleRate: number; encoded: number } | null;
 }
 
 /** Bits per pixel with which each codec shows even restless clips without visible loss. Most need far less. */
@@ -47,15 +48,17 @@ export async function planVideo(container: 'mp4' | 'webm', media: MediaFile, sou
   let audio: VideoPlan['audio'] = null;
   if (sound && media.audio) {
     const [channels, sourceRate] = await Promise.all([media.audio.track.getNumberOfChannels(), media.audio.track.getSampleRate()]);
-    const options = { numberOfChannels: Math.min(2, channels), sampleRate: sourceRate === 44100 ? 44100 : 48000 };
+    const numberOfChannels = Math.min(2, channels);
     // AAC plays everywhere, but not every browser can make it.
     for (const codec of (container === 'mp4' ? ['aac', 'opus'] : ['opus']) as AudioCodec[]) {
-      const sampleRate = codec === 'opus' ? 48000 : options.sampleRate;
+      // Encoders know few rates besides these two, whatever the footage has.
+      const encoded = codec === 'aac' && sourceRate % 11025 === 0 ? 44100 : 48000;
       const most = codec === 'opus' ? 96_000 : 128_000;
       const able: number[] = [];
-      for (const rate of AUDIO_BITRATES) if (rate <= most && (await canEncodeAudio(codec, { ...options, sampleRate, quality: new Quality({ bitrate: rate }) }))) able.push(rate);
+      for (const rate of AUDIO_BITRATES)
+        if (rate <= most && (await canEncodeAudio(codec, { numberOfChannels, sampleRate: encoded, quality: new Quality({ bitrate: rate }) }))) able.push(rate);
       if (!able.length) continue;
-      audio = { codec, bitrate: able.find((rate) => rate <= bitrate * 0.2) ?? able.at(-1)!, channels: options.numberOfChannels, sampleRate: sourceRate };
+      audio = { codec, bitrate: able.find((rate) => rate <= bitrate * 0.2) ?? able.at(-1)!, channels: numberOfChannels, sampleRate: sourceRate, encoded };
       break;
     }
   }
@@ -132,7 +135,9 @@ export class VideoEncoding {
       onEncodedPacket: (packet) => outlook.add((bytes += packet.byteLength), Math.min(1, (packet.timestamp + packet.duration) / length)),
     });
     output.addVideoTrack(picture, { frameRate: fps });
-    const sound = plan.audio && new AudioSampleSource({ codec: plan.audio.codec, quality: new Quality({ bitrate: plan.audio.bitrate }) });
+    const sound = plan.audio && new AudioSampleSource({
+      codec: plan.audio.codec, quality: new Quality({ bitrate: plan.audio.bitrate }), transform: { sampleRate: plan.audio.encoded },
+    });
     if (sound) output.addAudioTrack(sound);
     await output.start();
 

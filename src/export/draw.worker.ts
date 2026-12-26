@@ -106,7 +106,7 @@ async function gpuIsFaster({ size, fps }: Extract<DrawOrder, { type: 'try' }>): 
   const plain = await painterFor(engine, size, false);
   const frames: Frame[] = [];
   try {
-    const start = outputFrames(project.segments, fps)[0].source;
+    const start = outputFrames(project.segments, fps, media.frameRate)[0].source;
     for await (const frame of media.frames(start)) if (frames.push(frame) === SAMPLES) break;
     const time = async (painter: Painter, most: number): Promise<number> => {
       const began = performance.now();

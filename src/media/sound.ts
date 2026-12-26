@@ -13,6 +13,23 @@ export interface Pcm {
 const FADE = 0.004;
 
 /**
+ * Surround sound for two speakers. Decoders hand over the front ones first, then the centre, where voices come from, the
+ * bass, and those at the sides and behind.
+ */
+export function toStereo([left, right, ...others]: Float32Array[]): Float32Array[] {
+  const out = [left.slice(), right.slice()];
+  const add = (plane: Float32Array, side: number) => {
+    for (let i = 0; i < plane.length; i++) out[side][i] += plane[i] * Math.SQRT1_2;
+  };
+  // Four are two pairs. The bass of more than five is meant for a speaker of its own.
+  const centre = others.length === 2 ? undefined : others.shift();
+  if (others.length > 2) others.shift();
+  if (centre) for (const side of [0, 1]) add(centre, side);
+  others.forEach((plane, i) => add(plane, i % 2));
+  return out;
+}
+
+/**
  * The sound of one kept segment as it is heard in the result: from the right place, at the right speed, and exactly as
  * long as the picture, whatever gaps the source has.
  */
@@ -62,11 +79,12 @@ export async function* segmentSound(
   for await (const sample of sink.samples(begin + audio.offset, segment.end + audio.offset)) {
     try {
       const at = Math.round((sample.timestamp - audio.offset - begin) * sampleRate);
-      const planes = Array.from({ length: sample.numberOfChannels }, (_, plane) => {
+      const all = Array.from({ length: sample.numberOfChannels }, (_, plane) => {
         const data = new Float32Array(sample.numberOfFrames);
         sample.copyTo(data, { planeIndex: plane, format: 'f32-planar' });
         return data;
       });
+      const planes = all.length > 2 && channels === 2 ? toStereo(all) : all;
       // Skip what lies before the segment, and fill holes, so sound and picture stay together. Differences below
       // a few milliseconds are rounding.
       let skip = Math.max(0, position - at);

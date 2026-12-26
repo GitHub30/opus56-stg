@@ -13,14 +13,20 @@ const load = once(async () => (studio.value = await import('../studio/index.tsx'
 /** Fetches the studio ahead of a likely click. */
 export const warmUp = () => void load().catch(() => undefined);
 
+/** What the browser remembers about where we are: the view, and which project is open. */
+let place: { kr: 'record' | 'edit'; project?: string };
+
 /** Leaves the start page. The browser's back button returns to it. */
 export function enter(next: 'record' | 'edit', project?: string) {
-  const state = { kr: next, project };
-  if (history.state?.kr) history.replaceState(state, '');
-  else history.pushState(state, '');
+  place = { kr: next, project };
+  if (history.state?.kr) history.replaceState(place, '');
+  else history.pushState(place, '');
   view.value = next;
   scrollTo(0, 0);
 }
+
+/** Takes back a step to somewhere else. */
+export const stayHere = () => history.pushState(place, '');
 
 async function withStudio(work: (studio: StudioModule) => unknown) {
   try {

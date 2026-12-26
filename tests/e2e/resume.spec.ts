@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import { dragTime, expect, makeFile, media, openClip, resultLength, test, tool, withoutDialogs } from './app.ts';
+import { download, dragTime, expect, makeFile, media, openClip, resultLength, test, tool, withoutDialogs } from './app.ts';
 
 test.beforeEach(({ page }) => withoutDialogs(page));
 
@@ -207,14 +207,28 @@ test.describe('closing the page', () => {
 
   test.describe('without storage', () => {
     test.use({ allowed: [/Could not save the project/] });
-    test('asks, and says why', async ({ page }) => {
+    test('everything works, but it asks and says why', async ({ page }) => {
+      // What Chrome does for sites that may not keep anything on the device.
       await page.addInitScript(() => {
-        IDBFactory.prototype.open = () => { throw new DOMException('Storage is off', 'SecurityError'); };
+        const refuse = () => { throw new DOMException('Access is denied', 'SecurityError'); };
+        for (const name of ['localStorage', 'sessionStorage']) Object.defineProperty(window, name, { get: refuse });
+        IDBFactory.prototype.open = refuse;
+        StorageManager.prototype.getDirectory = async () => refuse();
+        LockManager.prototype.request = LockManager.prototype.query = async () => refuse();
       });
       await openClip(page);
       await expect(page.getByText('storage is full or switched off')).toBeVisible();
       expect(await asks(page)).toBe(true);
       await makeFile(page, { format: 'GIF' });
+      expect((await download(page)).bytes.length).toBeGreaterThan(1000);
+      await page.keyboard.press('Escape');
+      await page.goBack();
+      await page.locator('.tile', { hasText: 'Whiteboard' }).click();
+      await page.getByLabel('Only record while drawing').uncheck();
+      await page.getByRole('button', { name: 'Start recording' }).click();
+      await page.waitForTimeout(700);
+      await page.getByRole('button', { name: 'Stop', exact: true }).click();
+      await expect(page.locator('.tl__track')).toBeVisible();
     });
   });
 });

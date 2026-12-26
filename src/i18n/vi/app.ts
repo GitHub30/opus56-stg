@@ -1,6 +1,11 @@
 import type { AppMessages } from '../en/app.ts';
 
 export const app: AppMessages = {
+  stay: {
+    recording: 'Đang ghi hình. Hãy dừng ghi trước.',
+    export: 'Tệp chưa xuất xong. Nếu không cần nữa, hãy bấm “Hủy” trước.',
+    file: 'Tệp đã xuất chưa được lưu. Hãy lưu tệp hoặc đóng hộp thoại này trước.',
+  },
   record: {
     noSystemAudio: 'Trình duyệt không chia sẻ âm thanh, nên bản quay này không có âm thanh hệ thống.',
     notFound: 'Không tìm thấy camera.',

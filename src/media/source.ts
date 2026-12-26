@@ -22,10 +22,10 @@ export interface MediaFile {
   readonly width: number;
   readonly height: number;
   readonly duration: number;
-  /** Average frames per second. */
+  /** Frames per second where something moves, see `liveliest`. */
   readonly frameRate: number;
   readonly audio: { track: InputAudioTrack; offset: number } | null;
-  /** Frames in order, starting with the one that is on screen at `from`. Each has to be closed. */
+  /** Frames in order, starting with the one that is on screen at `from`, up to those that begin before `to`. Each has to be closed. */
   frames(from?: number, to?: number): AsyncGenerator<Frame, void, unknown>;
   /** The frames on screen at these moments, which have to be ascending. Skips decoding where it can. */
   framesAt(times: Iterable<number>): AsyncGenerator<Frame | null, void, unknown>;
@@ -46,6 +46,30 @@ export class OpenError extends Error {
 
 /** Seconds a still picture is shown for when several are joined into one clip. */
 export const STILL_SECONDS = 1;
+
+/** Files round when their pictures begin, many to a thousandth of a second. Whatever begins this soon is there already. */
+const HAIR = 1e-3;
+
+/** With fewer, cuts and covers could not begin where they were put. Frames that show nothing new cost next to nothing. */
+const LEAST_RATE = 10;
+
+/**
+ * Frames per second where something moves. Many recorders, and most GIFs, leave out frames that show nothing new, so
+ * that the average of the whole clip may be far lower.
+ *
+ * @param starts when each frame begins, ascending
+ */
+export function liveliest(starts: readonly number[]): number {
+  const gaps = starts.slice(1).map((start, i) => start - starts[i]).filter((gap) => gap > HAIR).sort((a, b) => a - b);
+  if (gaps.length === 0) return LEAST_RATE;
+  // A few are shorter by accident, and all of them are rounded.
+  const short = gaps[Math.floor(gaps.length * 0.05)];
+  const usual = gaps.filter((gap) => gap > short / 1.5 && gap < short * 1.5);
+  return Math.max(LEAST_RATE, usual.length / usual.reduce((sum, gap) => sum + gap, 0));
+}
+
+/** Frames at the beginning of a video that tell how many there are per second. */
+const FRAMES_TO_COUNT = 1000;
 
 class VideoFile implements MediaFile {
   readonly audio: MediaFile['audio'];
@@ -75,12 +99,16 @@ class VideoFile implements MediaFile {
       if (!track) throw new OpenError('empty');
       if (!(await track.canDecode())) throw new OpenError('codec');
       const audio = await input.getPrimaryAudioTrack();
-      const [width, height, offset, end, stats] = await Promise.all([
-        track.getDisplayWidth(), track.getDisplayHeight(), track.getFirstTimestamp(), track.computeDuration(), track.computePacketStats(200),
+      const [width, height, offset, end] = await Promise.all([
+        track.getDisplayWidth(), track.getDisplayHeight(), track.getFirstTimestamp(), track.computeDuration(),
       ]);
       const duration = end - offset;
       if (!(duration > 0) || !(width > 0) || !(height > 0)) throw new OpenError('empty');
-      return new VideoFile(input, track, audio && (await audio.canDecode()) ? audio : null, offset, width, height, duration, stats.averagePacketRate || 30);
+      const starts: number[] = [];
+      for await (const { timestamp } of new EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly: true }))
+        if (starts.push(timestamp) === FRAMES_TO_COUNT) break;
+      const frameRate = liveliest(starts.sort((a, b) => a - b));
+      return new VideoFile(input, track, audio && (await audio.canDecode()) ? audio : null, offset, width, height, duration, frameRate);
     } catch (error) {
       input.dispose();
       throw error;
@@ -97,19 +125,19 @@ class VideoFile implements MediaFile {
   }
 
   async *frames(from = 0, to = Infinity): AsyncGenerator<Frame, void, unknown> {
-    for await (const sample of this.sink.samples(from + this.offset, to + this.offset)) yield this.wrap(sample);
+    for await (const sample of this.sink.samples(from + this.offset + HAIR, to + this.offset)) yield this.wrap(sample);
   }
 
   async *framesAt(times: Iterable<number>): AsyncGenerator<Frame | null, void, unknown> {
     const { offset } = this;
     const shifted = (function* () {
-      for (const time of times) yield time + offset;
+      for (const time of times) yield time + offset + HAIR;
     })();
     for await (const sample of this.sink.samplesAtTimestamps(shifted)) yield sample && this.wrap(sample);
   }
 
   async frameAt(time: number): Promise<Frame | null> {
-    const sample = await this.sink.getSample(time + this.offset);
+    const sample = await this.sink.getSample(time + this.offset + HAIR);
     return sample && this.wrap(sample);
   }
 
@@ -135,30 +163,63 @@ class VideoFile implements MediaFile {
   }
 }
 
-/** Shared by the sources that can go to any picture directly. */
-abstract class PictureSource implements MediaFile {
-  abstract readonly width: number;
-  abstract readonly height: number;
-  abstract readonly duration: number;
+/**
+ * Pictures shown one after the other, each of which can be gone to directly. Smaller or differently shaped ones are
+ * fitted into the first one's size.
+ *
+ * Photos take up some fifty megabytes each once they are decoded, so only the latest is kept.
+ */
+class Pictures implements MediaFile {
+  readonly width: number;
+  readonly height: number;
+  readonly frameRate: number;
   readonly audio = null;
-  /** Start of every picture. */
-  protected abstract readonly starts: readonly number[];
-  protected abstract picture(index: number): Promise<Pick<Frame, 'draw' | 'close'>>;
-  abstract dispose(): void;
+  private latest: { index: number; image: Promise<ImageBitmap>; users: number } | null = null;
 
-  get frameRate() {
-    return this.starts.length / this.duration;
+  constructor(
+    size: { width: number; height: number },
+    /** When each picture begins. */
+    private readonly starts: readonly number[],
+    readonly duration: number,
+    private readonly decode: (index: number) => Promise<ImageBitmap>,
+    private readonly release = () => {},
+  ) {
+    ({ width: this.width, height: this.height } = size);
+    this.frameRate = liveliest(starts);
   }
 
   private indexAt(time: number) {
     let index = 0;
-    while (index + 1 < this.starts.length && this.starts[index + 1] <= time + 1e-4) index++;
+    while (index + 1 < this.starts.length && this.starts[index + 1] <= time + HAIR) index++;
     return index;
   }
 
+  private leave(entry: NonNullable<Pictures['latest']>) {
+    if (--entry.users === 0) void entry.image.then((image) => image.close(), () => {});
+  }
+
   private async load(index: number): Promise<Frame> {
+    if (this.latest?.index !== index) {
+      if (this.latest) this.leave(this.latest);
+      this.latest = { index, image: this.decode(index), users: 1 };
+    }
+    const entry = this.latest;
+    entry.users++;
+    const image = await entry.image;
     const time = this.starts[index];
-    return { time, duration: (this.starts[index + 1] ?? this.duration) - time, ...(await this.picture(index)) };
+    return {
+      time,
+      duration: (this.starts[index + 1] ?? this.duration) - time,
+      draw: (context: Context2D, width: number, height: number) => {
+        // See-through parts are shown on white, as most pages do.
+        context.fillStyle = '#ffffff';
+        context.fillRect(0, 0, width, height);
+        const scale = Math.min(width / image.width, height / image.height);
+        const [w, h] = [image.width * scale, image.height * scale];
+        context.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
+      },
+      close: () => this.leave(entry),
+    };
   }
 
   async *frames(from = 0, to = Infinity) {
@@ -180,91 +241,20 @@ abstract class PictureSource implements MediaFile {
   async efforts() {
     return null;
   }
-}
-
-class GifFile extends PictureSource {
-  readonly width: number;
-  readonly height: number;
-  readonly duration: number;
-  protected readonly starts: readonly number[];
-  private readonly surface: OffscreenCanvas;
-
-  constructor(private readonly decoder: GifDecoder) {
-    super();
-    this.width = decoder.width;
-    this.height = decoder.height;
-    this.duration = decoder.duration;
-    // The decoder also lists the end of the last picture.
-    this.starts = [...decoder.times.slice(0, -1)];
-    this.surface = new OffscreenCanvas(this.width, this.height);
-  }
-
-  protected async picture(index: number) {
-    const pixels = this.decoder.render(index);
-    const context = this.surface.getContext('2d')!;
-    // A GIF without a background is shown on white, as most pages do.
-    context.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer as ArrayBuffer), this.width, this.height), 0, 0);
-    context.globalCompositeOperation = 'destination-over';
-    context.fillStyle = '#ffffff';
-    context.fillRect(0, 0, this.width, this.height);
-    context.globalCompositeOperation = 'source-over';
-    const image = await createImageBitmap(this.surface);
-    return { draw: (target: Context2D, width: number, height: number) => target.drawImage(image, 0, 0, width, height), close: () => image.close() };
-  }
-
-  dispose() {}
-}
-
-/**
- * Pictures shown one after the other. Smaller or differently shaped ones are fitted into the first one's size.
- *
- * Photos take up some fifty megabytes each once they are decoded, so only the latest is kept.
- */
-class Pictures extends PictureSource {
-  readonly width: number;
-  readonly height: number;
-  private latest: { index: number; image: Promise<ImageBitmap>; users: number } | null = null;
-
-  constructor(
-    size: { width: number; height: number },
-    protected readonly starts: readonly number[],
-    readonly duration: number,
-    private readonly decode: (index: number) => Promise<ImageBitmap>,
-    private readonly release = () => {},
-  ) {
-    super();
-    ({ width: this.width, height: this.height } = size);
-  }
-
-  private leave(entry: NonNullable<Pictures['latest']>) {
-    if (--entry.users === 0) void entry.image.then((image) => image.close(), () => {});
-  }
-
-  protected async picture(index: number) {
-    if (this.latest?.index !== index) {
-      if (this.latest) this.leave(this.latest);
-      this.latest = { index, image: this.decode(index), users: 1 };
-    }
-    const entry = this.latest;
-    entry.users++;
-    const image = await entry.image;
-    return {
-      draw: (context: Context2D, width: number, height: number) => {
-        context.fillStyle = '#ffffff';
-        context.fillRect(0, 0, width, height);
-        const scale = Math.min(width / image.width, height / image.height);
-        const [w, h] = [image.width * scale, image.height * scale];
-        context.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
-      },
-      close: () => this.leave(entry),
-    };
-  }
 
   dispose() {
     if (this.latest) this.leave(this.latest);
     this.latest = null;
     this.release();
   }
+}
+
+async function openGif(blob: Blob): Promise<MediaFile> {
+  const gif = new GifDecoder(new Uint8Array(await blob.arrayBuffer()));
+  const { width, height, times, duration } = gif;
+  const decode = async (index: number) => createImageBitmap(new ImageData(new Uint8ClampedArray(gif.render(index).buffer as ArrayBuffer), width, height));
+  // The decoder also lists the end of the last picture.
+  return new Pictures({ width, height }, [...times.slice(0, -1)], duration, decode);
 }
 
 /** Checks each picture on the way, so that a broken one is noticed now and not halfway through an export. */
@@ -331,7 +321,7 @@ export async function openMedia(files: readonly Blob[]): Promise<MediaFile> {
   if (!first || first.size === 0) throw new OpenError('empty');
   if (files.length === 1 && (await isGif(first))) {
     try {
-      return new GifFile(new GifDecoder(new Uint8Array(await first.arrayBuffer())));
+      return await openGif(first);
     } catch (cause) {
       throw new OpenError('broken', { cause });
     }

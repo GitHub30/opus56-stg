@@ -34,7 +34,8 @@ export class PictureReel {
     private readonly engine: Engine,
     private readonly drawers: Drawers,
     private readonly project: Project,
-    /** Moments of the source from which decoding can start. */
+    /** Frames per second of the source, and moments from which decoding can start. */
+    private readonly rate: number,
     private readonly entries: readonly number[],
     readonly size: Size,
     readonly fps: number,
@@ -46,7 +47,7 @@ export class PictureReel {
 
   async play(visit: Visit): Promise<void> {
     const { width, height } = this.size;
-    const frames = outputFrames(this.project.segments, this.fps);
+    const frames = outputFrames(this.project.segments, this.fps, this.rate);
     const show = (index: number, area: Area | null) => visit({ index, count: frames.length, duration: frames[index].duration, screen, area });
     const screen = this.engine.screen(width, height, 0);
     try {

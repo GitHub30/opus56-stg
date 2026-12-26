@@ -58,7 +58,7 @@ export function automatic(format: FormatId, project: Project, media: MediaFile):
   const box = cropPixels(project, media.width, media.height);
   // The limits are meant for wide pictures. For tall ones they apply to the height.
   const most = MOST_WIDTH[format] * Math.min(1, box.width / box.height);
-  return { width: Math.round(Math.min(box.width, most)), fps: Math.min(MOST_FPS[format], Math.max(1, Math.round(media.frameRate))) };
+  return { width: Math.round(Math.min(box.width, most)), fps: Math.min(MOST_FPS[format], Math.round(media.frameRate)) };
 }
 
 export function settingsFor(now: Choices, project: Project, media: MediaFile): ExportSettings {

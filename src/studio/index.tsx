@@ -1,11 +1,13 @@
 import '../styles/recorder.css';
 import '../styles/editor.css';
 import { signal } from '@preact/signals';
+import { held } from '../app/hold.ts';
 import { enter, goHome } from '../app/launch.ts';
 import { startOptions, view, type RecordSource } from '../app/state.ts';
 import { Editor } from '../editor/Editor.tsx';
 import { newProject } from '../editor/project.ts';
 import { closeDocument, current, flush, openDocument } from '../editor/store.ts';
+import { fileSafe } from '../export/names.ts';
 import { restoreFolder } from '../export/save.ts';
 import { app, formatSeconds, loadAppLocale } from '../i18n/app.ts';
 import { locale } from '../i18n/index.ts';
@@ -72,7 +74,7 @@ export async function open(files: File[]) {
   try {
     const media = await openMedia(chosen);
     const id = crypto.randomUUID();
-    openDocument({ id, name: chosen[0].name.replace(/\.[^.]+$/, '') || 'recording', files: chosen, footage: await claim(), media }, newProject(media.duration));
+    openDocument({ id, name: fileSafe(chosen[0].name.replace(/\.[^.]+$/, '')) || 'recording', files: chosen, footage: await claim(), media }, newProject(media.duration));
     enter('edit', id);
   } catch (error) {
     console.warn(error);
@@ -109,10 +111,13 @@ export async function abandon(id: string) {
 }
 
 export const isOpen = (id: string) => current.value?.id === id;
-export const isRecording = () => {
-  const phase = session.value?.phase.value.name;
-  return phase === 'recording' || phase === 'saving';
-};
+/** Whether something would be lost by going somewhere else now. Says what it is. */
+export function stay(): boolean {
+  const t = app.peek().stay;
+  const why = held('recording') ? t.recording : held('export') ? t.export : held('file') ? t.file : null;
+  if (why) toast(why);
+  return why !== null;
+}
 export function cancel() {
   session.value?.cancel();
   session.value = null;

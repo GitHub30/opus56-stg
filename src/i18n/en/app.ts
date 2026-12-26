@@ -1,5 +1,11 @@
 /** Texts of the recorder and the editor. */
 export const app = {
+  /** Said when a file is opened or the back button is pressed at a bad moment. */
+  stay: {
+    recording: 'A recording is still running. Stop it first.',
+    export: 'The export is not finished yet. Cancel it first if you do not need it.',
+    file: 'The file has not been saved yet. Save it or close the dialog first.',
+  },
   record: {
     noSystemAudio: 'The browser did not share any sound, so this is recorded without system sound.',
     notFound: 'No camera was found.',

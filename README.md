@@ -43,7 +43,7 @@
 描画の方法は、開発者ツールで固定できます。
 
 ```js
-localStorage.setItem('kurokorec:drawing', 'cpu') // または 'gpu'。removeItem で自動に戻る
+localStorage.setItem('kr.drawing', 'cpu') // または 'gpu'。removeItem で自動に戻る
 ```
 
 ## AI機能とプライバシー

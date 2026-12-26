@@ -88,17 +88,62 @@ describe('timeline', () => {
 
   it('lists output frames that add up to the edited duration', () => {
     const s = cutRanges(ten, [{ start: 3, end: 7 }], 'manual');
-    const frames = outputFrames(s, 15);
+    const frames = outputFrames(s, 15, 15);
     expect(frames).toHaveLength(90);
     expect(frames.reduce((sum, f) => sum + f.duration, 0)).toBeCloseTo(6, 6);
     expect(frames.every((f) => f.source < 3 || f.source >= 7)).toBe(true);
-    expect(outputFrames(wholeSource(0.01), 10)).toHaveLength(1);
-    expect(outputFrames(cutRanges(ten, [{ start: 0, end: 10 }], 'manual'), 10)).toHaveLength(0);
+    expect(outputFrames(wholeSource(0.01), 10, 10)).toHaveLength(1);
+    expect(outputFrames(cutRanges(ten, [{ start: 0, end: 10 }], 'manual'), 10, 10)).toHaveLength(0);
+  });
+
+  it('never shows a moment that was cut, however the numbers are rounded', () => {
+    // 0.4 - 0.1 is a little more than 0.3, and what starts at 0.4 was cut.
+    const s = cutRanges(ten, [{ start: 0, end: 0.1 }, { start: 0.4, end: 1 }], 'manual');
+    const near = (...times: number[]) => times.map((t) => expect.closeTo(t, 9));
+    expect(outputFrames(s, 10, 10).slice(0, 5).map((f) => f.source)).toEqual(near(0.15, 0.25, 0.35, 1.05, 1.15));
+    expect([0, 0.3, 0.29999999].map((t) => toSource(s, t))).toEqual(near(0.1, 1, 1));
+
+    let seed = 7;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    for (let round = 0; round < 400; round++) {
+      const rate = [10, 12, 15, 24, 25, 30, 50, 60][Math.floor(random() * 8)];
+      const at = () => Math.floor(random() * 10 * rate) / rate;
+      let edited = ten;
+      for (let i = 0; i < 6; i++) {
+        const start = at();
+        edited = cutRanges(edited, [{ start, end: start + at() / 4 }], 'manual');
+        if (random() < 0.4) edited = setSpeed(edited, { start, end: 10 }, [0.25, 0.5, 1.5, 2, 3, 16][Math.floor(random() * 6)]);
+      }
+      const parts = kept(edited);
+      // Files round the start of their pictures too, so it has to be clearly before the end of a part.
+      for (const { source } of outputFrames(edited, rate, rate))
+        expect(parts.some((p) => source >= p.start && source < p.end - 1.5e-3), `${source} at ${rate} fps`).toBe(true);
+    }
+  });
+
+  it('shows every frame of a source whose times are rounded or off by a little', () => {
+    for (const rate of [12, 15, 24, 25, 30, 60]) {
+      const shown = (speed: number, waver: (t: number) => number) => {
+        const starts = Array.from({ length: rate * 10 }, (_, i) => (i ? waver(i / rate) : 0));
+        const frames = outputFrames(setSpeed(ten, { start: 0, end: 10 }, speed), rate, rate).slice(0, 100);
+        return frames.map(({ source }) => starts.findLastIndex((start) => start <= source));
+      };
+      const rounded = (t: number) => Math.round(t * 1000) / 1000;
+      const wavering = (t: number) => t + (Math.sin(t * 77) * 0.3) / rate;
+      const count = (step: number) => Array.from({ length: 100 }, (_, i) => Math.floor(i * step));
+      for (const waver of [rounded, wavering]) {
+        expect(shown(1, waver)).toEqual(count(1));
+        expect(shown(2, waver).slice(0, 50)).toEqual(count(2).slice(0, 50));
+      }
+      // Four times slower, each is there four times.
+      expect(shown(0.25, rounded)).toEqual(count(0.25));
+    }
   });
 
   it('finds still stretches and leaves a beat', () => {
-    const activity = [...Array(20).fill(5), ...Array(40).fill(0), ...Array(10).fill(5), ...Array(8).fill(0)];
-    expect(idleRanges(activity, 10, 1, 1.5, 0.5)).toEqual([{ start: 2.5, end: 6 }]);
+    const activity = [...Array(20).fill(5), ...Array(40).fill(0), ...Array(10).fill(5), ...Array(18).fill(0)];
+    // Whatever was new at 6 s happened after 5.9 s, and has to stay. Nothing follows the last stretch.
+    expect(idleRanges(activity, 10, 1, 1.5, 0.5)).toEqual([{ start: 2.5, end: 5.9 }, { start: 7.5, end: 8.8 }]);
     expect(idleRanges([], 10, 1, 1, 0)).toEqual([]);
   });
 

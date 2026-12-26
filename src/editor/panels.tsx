@@ -193,7 +193,7 @@ export async function followOverlay(overlay: Overlay, time: number): Promise<num
 function TimeRange({ overlay, player, media }: PanelProps & { overlay: Overlay }) {
   const t = app.value.editor;
   const here = () => player.time.peek();
-  const least = 1 / Math.max(1, media.frameRate);
+  const least = 1 / media.frameRate;
   const whole = overlay.start <= 0 && overlay.end >= media.duration;
   return (
     <Section title={t.when.title}>

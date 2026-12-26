@@ -1,5 +1,5 @@
 import { effect, signal } from '@preact/signals';
-import { launch } from '../app/launch.ts';
+import { launch, studio } from '../app/launch.ts';
 import { view } from '../app/state.ts';
 import { projects } from '../home/Projects.tsx';
 import { page } from '../i18n/index.ts';
@@ -44,8 +44,7 @@ async function sharedFiles(): Promise<File[]> {
 
 /** Does what a shortcut or another app asked for in the address. */
 async function follow(address: URL) {
-  // A recording is never interrupted.
-  if (view.peek() === 'record') return;
+  if (studio.peek()?.stay()) return;
   const start = address.searchParams.get('start');
   if (start === 'board' || start === 'camera') launch.record(start);
   else if (start === 'shared') {
@@ -124,7 +123,7 @@ export function afterStart() {
     const known = targetURL === first;
     first = null;
     if (files.length) {
-      if (view.peek() !== 'record') launch.open(await Promise.all(files.map((file) => file.getFile())));
+      if (!studio.peek()?.stay()) launch.open(await Promise.all(files.map((file) => file.getFile())));
     } else if (targetURL && !known) void follow(new URL(targetURL));
   });
 

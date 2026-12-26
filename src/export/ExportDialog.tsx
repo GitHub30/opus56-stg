@@ -53,7 +53,7 @@ export function ExportDialog({ document: doc, onClose }: { document: Document; o
   };
   const busy = run !== null && outcome === null;
   return (
-    <Dialog title={busy ? t.working : outcome?.ok ? t.finished : t.title} onClose={onClose} locked={busy} class="export">
+    <Dialog title={busy ? t.working : outcome?.ok ? t.finished : t.title} onClose={onClose} locked={busy} careful={run !== null} class="export">
       {!run && <Settings doc={doc} able={able} onStart={() => void start()} />}
       {run && busy && <Working run={run} onCancel={back} />}
       {run && outcome && (outcome.ok
@@ -226,6 +226,10 @@ function Finished({ doc, run, outcome, onBack }: { doc: Document; run: ExportRun
   const url = useMemo(() => URL.createObjectURL(blob), [blob]);
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   const [saved, setSaved] = useState<string | null>(null);
+  const done = (where: string) => {
+    run.saved();
+    setSaved(where);
+  };
   const alt = captionFor(doc)?.alt || doc.name;
   const file = useMemo(() => new File([blob], `${doc.name}.${EXTENSION[format]}`, { type: MIME[format] }), [blob, doc.name]);
   const shareable = typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
@@ -236,7 +240,7 @@ function Finished({ doc, run, outcome, onBack }: { doc: Document; run: ExportRun
   });
   const intoFolder = () => guard(async () => {
     if (!(await folderReady())) return;
-    setSaved(`${folder.peek()!.name}/${await saveToFolder(blob, doc.name, format)}`);
+    done(`${folder.peek()!.name}/${await saveToFolder(blob, doc.name, format)}`);
   });
   useEffect(() => {
     if (folder.peek()) void intoFolder();
@@ -261,12 +265,12 @@ function Finished({ doc, run, outcome, onBack }: { doc: Document; run: ExportRun
           type="button" class={`btn ${folder.value ? '' : 'btn--primary'}`}
           onClick={() => void guard(async () => {
             const name = await saveAs(blob, doc.name, format);
-            if (name) setSaved(name);
+            if (name) done(name);
           })}
         >
           <IconDownload size={18} />{canPickFile() ? t.saveAs : t.download}
         </button>
-        {shareable && <button type="button" class="btn" onClick={() => void navigator.share({ files: [file] }).catch(() => undefined)}><IconShare size={18} />{t.shareFile}</button>}
+        {shareable && <button type="button" class="btn" onClick={() => void navigator.share({ files: [file] }).then(() => run.saved(), () => undefined)}><IconShare size={18} />{t.shareFile}</button>}
         <button
           type="button" class="btn"
           onClick={() => copyText(`![${alt.replace(/[[\]\\]/g, '\\$&')}](${encodeURI(file.name)})`)}

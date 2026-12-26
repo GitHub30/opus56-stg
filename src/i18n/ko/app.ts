@@ -1,6 +1,11 @@
 import type { AppMessages } from '../en/app.ts';
 
 export const app: AppMessages = {
+  stay: {
+    recording: '녹화 중입니다. 먼저 녹화를 끝내 주세요.',
+    export: '내보내기가 아직 끝나지 않았습니다. 그만두려면 먼저 ‘취소’를 눌러 주세요.',
+    file: '내보낸 파일이 아직 저장되지 않았습니다. 먼저 저장하거나 이 창을 닫아 주세요.',
+  },
   record: {
     noSystemAudio: '브라우저가 소리를 전달하지 않아 시스템 소리 없이 녹화합니다.',
     notFound: '카메라를 찾을 수 없습니다.',

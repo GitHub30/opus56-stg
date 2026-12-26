@@ -118,7 +118,7 @@ export class Player {
 
   /** One frame back or forth, skipping what is cut. */
   step(direction: 1 | -1) {
-    const frame = 1 / Math.min(60, Math.max(1, this.media.frameRate));
+    const frame = 1 / Math.min(60, this.media.frameRate);
     const { segments } = this.project.peek();
     let time = this.time.peek() + direction * frame;
     if (direction > 0) time = nextKept(segments, time) ?? this.time.peek();
@@ -151,7 +151,8 @@ export class Player {
       for (const segment of segments) {
         if (segment.cut || segment.end <= start) continue;
         const begin = Math.max(segment.start, start);
-        for await (const frame of this.media.frames(begin, segment.end)) {
+        // What begins this shortly before the end was meant to be cut out. The last one would even stay on screen.
+        for await (const frame of this.media.frames(begin, segment.end - 0.002)) {
           const time = Math.max(frame.time, begin);
           const due = toOutput(segments, time) - from;
           while (!stopped() && elapsed() < due - 0.004) await new Promise(requestAnimationFrame);

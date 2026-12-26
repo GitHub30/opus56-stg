@@ -124,9 +124,10 @@ export function toSource(segments: Segments, t: number): number {
   let last = 0;
   for (const s of segments) {
     if (s.cut) continue;
-    const length = (s.end - s.start) / s.speed;
-    if (left < length) return s.start + left * s.speed;
-    left -= length;
+    const at = s.start + left * s.speed;
+    // Sums of times are never exact. Whatever is as good as the end belongs to the next part already.
+    if (at < s.end - EPSILON) return at;
+    left = Math.max(0, left - (s.end - s.start) / s.speed);
     last = s.end;
   }
   return last;
@@ -150,24 +151,35 @@ export interface OutputFrame {
 }
 
 /**
- * The frames an export at `fps` shows. Each frame samples the source at its own start. The last one is shortened so
- * the total is exactly the edited duration.
+ * The frames an export at `fps` shows, out of a source with `rate` frames per second. The last one is shortened so the
+ * total is exactly the edited duration.
  */
-export function outputFrames(segments: Segments, fps: number): OutputFrame[] {
+export function outputFrames(segments: Segments, fps: number, rate: number): OutputFrame[] {
   const total = outputDuration(segments);
   const count = Math.max(total > 0 ? 1 : 0, Math.round(total * fps));
+  const parts = kept(segments);
   const frames: OutputFrame[] = [];
+  let part = 0;
+  let before = 0;
   for (let i = 0; i < count; i++) {
     const at = i / fps;
-    const end = i === count - 1 ? total : (i + 1) / fps;
-    frames.push({ source: toSource(segments, at), at, duration: Math.max(end - at, 1 / 1000) });
+    const place = () => parts[part].start + Math.max(0, at - before) * parts[part].speed;
+    while (part < parts.length - 1 && place() >= parts[part].end - EPSILON) {
+      before += (parts[part].end - parts[part].start) / parts[part].speed;
+      part++;
+    }
+    const { end, speed } = parts[part];
+    // Sources do not keep time exactly. Half a frame later, it is the nearest one, and not always the one before. But
+    // never one that comes after the end of a part: it may have been cut out for a reason.
+    const source = Math.min(place() + Math.min(1 / rate, speed / fps) / 2, end - EPSILON);
+    frames.push({ source, at, duration: Math.max((i === count - 1 ? total : (i + 1) / fps) - at, 1 / 1000) });
   }
   return frames;
 }
 
 /**
- * Stretches where nothing moves, from an activity curve sampled at `rate` Hz. `keep` seconds of stillness remain at
- * the front of each stretch, so the result still breathes.
+ * Stretches where nothing moves, from an activity curve sampled at `rate` Hz: each value says how much is new since the
+ * one before. `keep` seconds of stillness remain at the front of each stretch, so the result still breathes.
  */
 export function idleRanges(activity: ArrayLike<number>, rate: number, threshold: number, minimum: number, keep: number): Interval[] {
   const ranges: Interval[] = [];
@@ -177,7 +189,8 @@ export function idleRanges(activity: ArrayLike<number>, rate: number, threshold:
     if (still && since < 0) since = i;
     if (!still && since >= 0) {
       const start = since / rate;
-      const end = i / rate;
+      // What is new now began some time after the last look, and has to stay.
+      const end = (i < activity.length ? i - 1 : i) / rate;
       if (end - start >= minimum) ranges.push({ start: start + keep, end });
       since = -1;
     }

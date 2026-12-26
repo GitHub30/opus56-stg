@@ -219,7 +219,7 @@ export function Timeline({ player, media }: { player: Player; media: MediaFile }
       player.seek(at);
     } else {
       const shift = time - now.from;
-      const least = 1 / Math.max(1, media.frameRate);
+      const least = 1 / media.frameRate;
       let { start, end } = now;
       if (now.part === 'start') start = clamp(snap(start + shift), 0, end - least);
       else if (now.part === 'end') end = clamp(snap(end + shift), start + least, duration);
@@ -261,7 +261,7 @@ export function Timeline({ player, media }: { player: Player; media: MediaFile }
     if (!direction) return;
     event.preventDefault();
     event.stopPropagation();
-    apply(clamp(at + direction * (event.shiftKey ? 1 : 1 / Math.max(1, media.frameRate)), 0, duration));
+    apply(clamp(at + direction * (event.shiftKey ? 1 : 1 / media.frameRate), 0, duration));
   };
 
   const percent = (time: number) => `${(time / duration) * 100}%`;

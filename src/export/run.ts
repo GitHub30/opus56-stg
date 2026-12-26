@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 import { canEncodeVideo } from 'mediabunny';
 import { hold } from '../app/hold.ts';
+import { prefs } from '../app/state.ts';
 import type { Project } from '../editor/project.ts';
 import type { HelperOrder } from './helper.ts';
 import type { FormatId } from './limits.ts';
@@ -22,7 +23,7 @@ function spareMemory(): number {
 
 /** Which way frames are drawn is found out by trying, unless someone who looks for a problem has set it by hand. */
 function drawing(): Drawing {
-  const wish = localStorage.getItem('kurokorec:drawing');
+  const wish = prefs.read('drawing');
   return wish === 'cpu' || wish === 'gpu' ? wish : 'auto';
 }
 
@@ -59,11 +60,19 @@ export class ExportRun {
 
   private end(outcome: Outcome) {
     this.cancel();
+    hold('file', outcome.ok);
     this.outcome.value = outcome;
   }
 
+  /** The file is somewhere safe. */
+  saved() {
+    hold('file', false);
+  }
+
+  /** Stops, or lets go of the file. */
   cancel() {
     hold('export', false);
+    hold('file', false);
     this.worker.terminate();
     this.staff.dismiss();
   }

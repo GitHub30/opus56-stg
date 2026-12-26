@@ -51,6 +51,22 @@ test('a cut, a crop, a speed and a cover all end up in the file', async ({ page 
   }
 });
 
+test('frames at odd times all end up in the file, and so do voices in surround sound', async ({ page }) => {
+  // Half a second of movement, three seconds without any frames, and again half a second of movement, at 30 fps.
+  await openClip(page, 'film.mkv');
+  await makeFile(page, { format: 'APNG' });
+  await expect(page.locator('.export__size')).toContainText('30 fps');
+  const seen = await look(page, (await download(page)).bytes, TYPES.APNG, [], []);
+  expect(seen.frames).toBe(30);
+  expect(seen.duration).toBeCloseTo(4, 1);
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  for (const format of ['MP4', 'WebM'] as const) {
+    await makeFile(page, { format });
+    expect((await look(page, (await download(page)).bytes, TYPES[format], [], [])).tone, format).toBeCloseTo(440, -1);
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  }
+});
+
 const limits: [Wish['format'], number][] = [['GIF', 0.3], ['WebP', 0.2], ['APNG', 0.5], ['MP4', 0.1], ['WebM', 0.1]];
 for (const [format, megabytes] of limits) {
   test(`${format}: stays below ${megabytes} MB and uses it`, async ({ page }) => {
@@ -103,6 +119,61 @@ for (const format of ['GIF', 'WebP', 'APNG'] as const)
     expect(seen.colors[0].map((c, i) => near(c, [GREEN, YELLOW, RED, BLUE][i])), seen.colors[0].join(' | ')).toEqual([true, true, true, true]);
   });
 
+test('nothing but its own button ends an export, or loses a file that is not saved yet', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'launchQueue', { value: { setConsumer: (take: unknown) => Object.assign(window, { deliver: take }) } });
+  });
+  /** What happens when someone opens a file with the installed app. */
+  const openFromOutside = () => page.evaluate(async () => {
+    const file = await (await navigator.storage.getDirectory()).getFileHandle('other.gif', { create: true });
+    await (window as unknown as { deliver(params: unknown): Promise<void> }).deliver({ files: [file] });
+  });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/export.worker-*.js', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await openClip(page);
+  await page.locator('.studio__export').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.locator('.target', { hasText: 'No limit' }).click();
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  const working = dialog.getByRole('heading', { name: 'Exporting' });
+  await expect(working).toBeVisible();
+  const escape = async () => {
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
+    await expect(working).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  };
+  await escape();
+  // Older browsers do not know this attribute, and close dialogs on the second Escape whatever the page says.
+  await dialog.evaluate((element) => element.removeAttribute('closedby'));
+  await escape();
+  // Messages are inside of the dialog, since nothing else can be used or is read out.
+  const running = dialog.getByText('The export is not finished yet.');
+  await page.goBack();
+  await expect(running).toBeVisible();
+  await dialog.locator('.toast').getByRole('button').click();
+  await expect(running).toHaveCount(0);
+  await openFromOutside();
+  await expect(running).toBeVisible();
+  await expect(working).toBeVisible();
+
+  release();
+  const ready = dialog.getByRole('heading', { name: 'Ready' });
+  await expect(ready).toBeVisible({ timeout: 20_000 });
+  await page.mouse.click(5, 5);
+  await page.goBack();
+  await expect(dialog.getByText('The file has not been saved yet.')).toBeVisible();
+  await expect(ready).toBeVisible();
+  // Once it is saved, nothing is in the way any more.
+  expect((await download(page)).name).toBe('quarters.gif');
+  await page.goBack();
+  await expect(page.locator('.launcher')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 test.describe('without WebAssembly', () => {
   test.use({ allowed: [/wasm|WebAssembly|Failed to load resource|kernel/i] });
   test('the files are the same, byte for byte', async ({ page }) => {
@@ -151,6 +222,25 @@ test.describe('saving', () => {
       return found;
     });
     expect(files).toEqual({ 'demo.gif': 'GIF89a', 'demo (2).gif': 'GIF89a' });
+  });
+
+  test.describe('into a folder that refuses', () => {
+    test.use({ allowed: [/Name is not allowed/] });
+    test('ends with a message, and with another way to save', async ({ page }) => {
+      await page.addInitScript(() => {
+        const refuse = async () => { throw new TypeError('Name is not allowed.'); };
+        const folder = { name: 'Strict', queryPermission: async () => 'granted', getFileHandle: refuse };
+        Object.defineProperty(window, 'showDirectoryPicker', { value: async () => folder });
+      });
+      await openClip(page);
+      await page.locator('.studio__export').click();
+      await page.getByRole('button', { name: 'Choose folder' }).click();
+      await page.keyboard.press('Escape');
+      await makeFile(page, { format: 'GIF' });
+      const dialog = page.getByRole('dialog');
+      await expect(dialog.getByText('The file could not be saved.')).toBeVisible();
+      await expect(dialog.getByRole('button', { name: 'Save as…' })).toBeVisible();
+    });
   });
 
   test('asks for a place with the file dialog', async ({ page }) => {

@@ -50,8 +50,11 @@ async function exists(dir: FileSystemDirectoryHandle, name: string) {
     await dir.getFileHandle(name);
     return true;
   } catch (error) {
-    // A folder of that name is in the way just as much.
-    return (error as DOMException).name !== 'NotFoundError';
+    const problem = (error as DOMException).name;
+    if (problem === 'NotFoundError') return false;
+    // A folder of that name is in the way just as much. Anything else would be the same with every other name.
+    if (problem === 'TypeMismatchError') return true;
+    throw error;
   }
 }
 

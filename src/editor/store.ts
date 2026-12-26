@@ -1,5 +1,6 @@
 import { computed, effect, signal } from '@preact/signals';
 import { hold } from '../app/hold.ts';
+import { fileSafe } from '../export/names.ts';
 import { app } from '../i18n/app.ts';
 import type { MediaFile } from '../media/source.ts';
 import type { Interval } from '../recorder/autocut.ts';
@@ -100,8 +101,7 @@ export function openDocument(document: Document, start: Project, isSaved = false
 /** A name that can also be used for files. Returns what it became. */
 export function rename(name: string): string {
   const document = current.peek()!;
-  // Characters that Windows does not allow in file names, and control characters.
-  const clean = name.replace(/[\u0000-\u001f<>:"/\\|?*]/g, ' ').replace(/\s+/g, ' ').trim().replace(/\.+$/, '').slice(0, 120) || document.name;
+  const clean = fileSafe(name) || document.name;
   current.value = { ...document, name: clean };
   return clean;
 }

@@ -31,7 +31,7 @@ export async function drawFrames(
   visit: (frame: { index: number; count: number; at: number; duration: number; same: boolean }) => Promise<boolean> | boolean,
   stretch?: Stretch,
 ): Promise<void> {
-  const all = outputFrames(project.segments, fps);
+  const all = outputFrames(project.segments, fps, media.frameRate);
   const { from, to } = stretch ?? { from: 0, to: all.length };
   let index = from;
   let shown = Number.NaN;

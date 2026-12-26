@@ -31,7 +31,7 @@ describe('how much happens', () => {
     const values = watch(4, (time, put) => put(20, 20, 60, 40, time < 2 ? 0 : 200));
     expect(values.findIndex((v) => v > 0)).toBe(20);
     expect(values.filter((v) => v > 0)).toHaveLength(1);
-    expect(idle(values)).toEqual([[0.4, 2], [2.5, 4]]);
+    expect(idle(values)).toEqual([[0.4, 1.9], [2.5, 4]]);
   });
   it.each([['a thin caret', 1, 60], ['the block of a terminal', 2, 230]])('is not misled by %s that blinks', (_, width, dark) => {
     const values = watch(10, (time, put) => blinks(time) && put(40, 40, width, 2, dark));
