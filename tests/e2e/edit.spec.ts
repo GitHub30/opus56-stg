@@ -303,6 +303,44 @@ test('a cover is only there for as long as it should be', async ({ page }) => {
   expect(seen.colors.map(([c]) => near(c, '20,20,20'))).toEqual([false, false, true, true, false]);
 });
 
+test('a picture that is hidden at any moment is hidden in the file', async ({ page }) => {
+  await openClip(page);
+  await tool(page, 'Hide');
+  await pick(page, 'Solid');
+  // 25 pictures a second: one is on screen from 2.00 to 2.04, and another from 2.96 to 3.00.
+  await goTo(page, 2.03 / 4);
+  await page.keyboard.press('i');
+  await goTo(page, 2.97 / 4);
+  await page.keyboard.press('o');
+  await dragPicture(page, [0.6, 0.1], [0.9, 0.4]);
+  const isHidden = async () => near((await preview(page, [[0.75, 0.25]]))[0], '20,20,20');
+  for (const [time, hidden] of [[1.97, false], [2.01, true], [2.99, true], [3.01, false]] as const) {
+    await goTo(page, time / 4);
+    await expect.poll(isHidden, `${time} s in the player`).toBe(hidden);
+  }
+  await makeFile(page, { format: 'APNG' });
+  const seen = await look(page, (await download(page)).bytes, 'image/apng', [1.97, 2.01, 2.99, 3.01], [[0.75, 0.25]]);
+  expect(seen.colors.map(([c]) => near(c, '20,20,20'))).toEqual([false, true, true, false]);
+});
+
+test('hiding begins with the picture on which one notices what has to be hidden', async ({ page }) => {
+  // The last thing that moves comes up at 0.47 s, and stays for three seconds.
+  await openClip(page, 'film.mkv');
+  const from = async (time: number, wanted: string) => {
+    await goTo(page, time / 4);
+    await page.getByRole('button', { name: 'From here on' }).click();
+    await expect(page.getByRole('paragraph').filter({ hasText: ' – 0:0' })).toHaveText(wanted);
+  };
+  await tool(page, 'Hide');
+  await dragPicture(page, [0.6, 0.1], [0.9, 0.4]);
+  await from(0.8, '0:00.5 – 0:04.0');
+  // Long after that, it is meant to be then.
+  await from(2, '0:02.0 – 0:04.0');
+  await tool(page, 'Point out');
+  await dragPicture(page, [0.2, 0.5], [0.5, 0.7]);
+  await from(0.8, '0:00.8 – 0:04.0');
+});
+
 test('a cover follows what is under it', async ({ page }) => {
   await openClip(page, 'orders.mp4');
   await tool(page, 'Hide');

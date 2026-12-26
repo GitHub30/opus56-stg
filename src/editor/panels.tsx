@@ -244,17 +244,26 @@ async function followOverlay(id: string, player: Player): Promise<number | null>
   return stopped || !found ? null : found[0].seen;
 }
 
+/** Seconds. */
+const JUST_NOW = 0.5;
+
 function TimeRange({ overlay, player, media }: PanelProps & { overlay: Overlay }) {
   const t = app.value.editor;
-  const here = () => player.time.peek();
   const least = 1 / media.frameRate;
   const whole = overlay.start <= 0 && overlay.end >= media.duration;
+  // The picture on screen belongs to it in either case. Nobody stops at the very moment at which something came up that
+  // is to be hidden, so that a little before that counts too.
+  const from = () => {
+    const here = player.time.peek();
+    return Math.min(here, isHiding(overlay.kind) && here - player.since < JUST_NOW ? player.since : here);
+  };
+  const until = () => Math.max(player.time.peek(), player.since + least);
   return (
     <Section title={t.when.title}>
       <p>{whole ? t.when.whole : `${clock(overlay.start)} – ${clock(overlay.end)}`}</p>
       <div class="pair">
-        <button type="button" class="btn btn--small" onClick={() => change(overlay.id, { start: here(), end: Math.max(overlay.end, here() + least) })}>{t.when.from}</button>
-        <button type="button" class="btn btn--small" onClick={() => change(overlay.id, { end: Math.max(here(), least), start: Math.min(overlay.start, Math.max(0, here() - least)) })}>{t.when.until}</button>
+        <button type="button" class="btn btn--small" onClick={() => change(overlay.id, { start: from(), end: Math.max(overlay.end, from() + least) })}>{t.when.from}</button>
+        <button type="button" class="btn btn--small" onClick={() => change(overlay.id, { end: until(), start: Math.min(overlay.start, until() - least) })}>{t.when.until}</button>
       </div>
       {!whole && <button type="button" class="btn btn--small btn--quiet" onClick={() => change(overlay.id, { start: 0, end: media.duration })}>{t.when.all}</button>}
     </Section>

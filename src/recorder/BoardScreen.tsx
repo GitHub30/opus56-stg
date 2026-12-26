@@ -45,6 +45,9 @@ export function BoardScreen({ session, onCancel }: { session: Session; onCancel:
   const strokes = useRef<Stroke[]>([]);
   const lifted = useRef(0);
   const [paper, setPaper] = useState<Paper>('white');
+  /** The paper as it is now, for whoever has been waiting for something. */
+  const look = useRef(paper);
+  look.current = paper;
   const [ink, setInk] = useState(0);
   const [width, setWidth] = useState(WIDTHS[1]);
   const [erasing, setErasing] = useState(false);
@@ -52,6 +55,7 @@ export function BoardScreen({ session, onCancel }: { session: Session; onCancel:
   const recorder = phase.name === 'recording' ? phase.recorder : null;
 
   const repaint = () => {
+    const paper = look.current;
     const context = canvas.current!.getContext('2d')!;
     context.fillStyle = PAPERS[paper];
     context.fillRect(0, 0, canvas.current!.width, canvas.current!.height);

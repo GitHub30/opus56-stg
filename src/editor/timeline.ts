@@ -143,7 +143,9 @@ export function nextKept(segments: Segments, t: number): number | null {
 }
 
 export interface OutputFrame {
-  /** Where the picture comes from, in source seconds. */
+  /** The moment of the source that it shows, in seconds. */
+  time: number;
+  /** Where to look for its picture. Not quite the same, since sources do not keep time exactly. */
   source: number;
   /** When it appears and for how long, in output seconds. */
   at: number;
@@ -169,10 +171,11 @@ export function outputFrames(segments: Segments, fps: number, rate: number): Out
       part++;
     }
     const { end, speed } = parts[part];
-    // Sources do not keep time exactly. Half a frame later, it is the nearest one, and not always the one before. But
-    // never one that comes after the end of a part: it may have been cut out for a reason.
-    const source = Math.min(place() + Math.min(1 / rate, speed / fps) / 2, end - EPSILON);
-    frames.push({ source, at, duration: Math.max((i === count - 1 ? total : (i + 1) / fps) - at, 1 / 1000) });
+    const time = place();
+    // Half a frame later, it is the nearest picture, and not always the one before. But never one that comes after the
+    // end of a part: it may have been cut out for a reason.
+    const source = Math.min(time + Math.min(1 / rate, speed / fps) / 2, end - EPSILON);
+    frames.push({ time, source, at, duration: Math.max((i === count - 1 ? total : (i + 1) / fps) - at, 1 / 1000) });
   }
   return frames;
 }

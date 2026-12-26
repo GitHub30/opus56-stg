@@ -316,6 +316,81 @@ test.describe('on a full disk', () => {
   });
 });
 
+test.describe('when the disk fills up', () => {
+  test.use({ allowed: [/Could not save the project/] });
+  const full = (page: Page) => page.addInitScript(() => {
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function (value, key) {
+      // Something small may still fit in where something else does not.
+      const { full } = window as unknown as { full?: string };
+      if (full && value?.name === full) throw new DOMException('No space left', 'QuotaExceededError');
+      return put.call(this, value, key);
+    };
+  });
+  const fill = (page: Page, name: string) => page.evaluate((name) => void Object.assign(window, { full: name }), name);
+  const warning = 'storage is full or switched off';
+
+  test('changes that could not be saved survive any number of newer projects', async ({ page }) => {
+    await full(page);
+    await openClip(page);
+    await saved(page, 0);
+    await fill(page, 'quarters');
+    await dragTime(page, 0, 0.5);
+    await page.keyboard.press('Delete');
+    await expect(page.getByText(warning)).toBeVisible();
+    // Another tab has been busy.
+    await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve) => {
+        const opening = indexedDB.open('kurokorec', 1);
+        opening.onsuccess = () => resolve(opening.result);
+      });
+      const store = db.transaction('kv', 'readwrite').objectStore('kv');
+      for (let i = 0; i < 5; i++) {
+        const id = `busy-${i}`;
+        store.put({ id, name: id, savedAt: Date.now() + i, footage: `${id}.mp4`, project: { segments: [] }, image: null }, `project:${id}`);
+      }
+      await new Promise((resolve) => (store.transaction.oncomplete = resolve));
+      db.close();
+    });
+    // Saving something else is when old ones are thrown out.
+    await page.dispatchEvent('body', 'drop', { dataTransfer: await dragged(page) });
+    await length(page, 9);
+    // The latest four of the other tab are left, and the state before the disk was full.
+    await expect.poll(async () => (await storage(page)).projects.map(({ name }) => name)).toEqual(['orders', 'busy-4', 'busy-3', 'busy-2', 'busy-1', 'quarters']);
+    await page.goBack();
+    await listed(page).filter({ hasText: 'quarters' }).locator('.projects__open').click();
+    await length(page, 2);
+    await makeFile(page, { format: 'GIF' });
+  });
+
+  test('whoever went on to something else before it was known hears about it on coming back', async ({ page }) => {
+    await full(page);
+    // The small picture for the start page is part of what is saved. It takes as long as it is told to.
+    await page.addInitScript(() => {
+      const { convertToBlob } = OffscreenCanvas.prototype;
+      const told = new Promise<void>((resolve) => Object.assign(window, { release: resolve }));
+      OffscreenCanvas.prototype.convertToBlob = async function (options) {
+        Object.assign(window, { isSaving: true });
+        await told;
+        return convertToBlob.call(this, options);
+      };
+    });
+    await page.goto('');
+    await fill(page, 'quarters');
+    await openClip(page);
+    await page.waitForFunction(() => (window as unknown as { isSaving?: true }).isSaving);
+    await page.dispatchEvent('body', 'drop', { dataTransfer: await dragged(page) });
+    await length(page, 9);
+    await page.evaluate(() => (window as unknown as { release(): void }).release());
+    await saved(page, 0);
+    await page.goBack();
+    await expect(listed(page)).toHaveCount(2);
+    await expect(page.getByText(warning)).toHaveCount(0);
+    await listed(page).filter({ hasText: 'quarters' }).locator('.projects__open').click();
+    await expect(page.getByText(warning)).toBeVisible();
+  });
+});
+
 test('what was asked for last wins, however long the rest takes', async ({ page }) => {
   // A picture that only arrives when it is told to.
   await page.addInitScript(() => {

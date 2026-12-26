@@ -96,6 +96,7 @@ export function openDocument(document: Document, start: Project, isSaved = false
   project.value = start;
   current.value = document;
   if (isSaved) settle();
+  if (isHomeless(document.id)) warn(document.id);
 }
 
 /** A name that can also be used for files. Returns what it became. */
@@ -154,18 +155,26 @@ async function save({ id, name, files, footage }: Document, project: Project, po
     saved.image ??= (await loadProject(id))?.image ?? null;
     await keepFootage(footage.name, files);
     await saveProject(saved);
+    told.delete(id);
     await tidy().catch((error: unknown) => console.warn(error));
   } catch (error) {
     // Storage may be off or full. The project then only lives as long as the page.
     console.warn('Could not save the project', error);
     shelter({ saved, files, footage });
-    if (current.peek()?.id === id && !told.has(id)) toast(app.peek().editor.notSaved, { tone: 'error', seconds: 15 });
-    told.add(id);
+    warn(id);
   }
   if (upTo === changes) hold('unsaved', false);
 }
+
 /** Projects whose owner knows that they cannot be saved. */
 const told = new Set<string>();
+
+/** Says so once, and only while the project is open, since it would not be clear otherwise which one is meant. */
+function warn(id: string) {
+  if (current.peek()?.id !== id || told.has(id)) return;
+  told.add(id);
+  toast(app.peek().editor.notSaved, { tone: 'error', seconds: 15 });
+}
 
 /** Saves the project whenever it changes, a moment after the last change. */
 effect(() => {

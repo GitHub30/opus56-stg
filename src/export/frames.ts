@@ -1,4 +1,4 @@
-import { cropPixels, isShown, type Project } from '../editor/project.ts';
+import { cropPixels, overlaysOn, type Overlay, type Project } from '../editor/project.ts';
 import { renderFrame } from '../editor/render.ts';
 import { outputFrames } from '../editor/timeline.ts';
 import type { MediaFile } from '../media/source.ts';
@@ -17,11 +17,6 @@ export function resultSize(project: Project, media: Size, maxWidth: number, scal
   return { width: Math.max(2, Math.round((crop.width * factor) / 2) * 2), height: Math.max(2, Math.round((crop.height * factor) / 2) * 2) };
 }
 
-/** Changes from one moment to the next that do not come from the footage: an overlay appears, leaves or moves. */
-function overlaysDiffer(project: Project, a: number, b: number): boolean {
-  return project.overlays.some((o) => isShown(o, a) !== isShown(o, b) || (o.path !== undefined && isShown(o, a)));
-}
-
 /**
  * Draws frames of the result in order, all of them or a stretch. `visit` is told whether the picture is the same as the
  * one before, in which case nothing was drawn. Returning false stops.
@@ -35,17 +30,19 @@ export async function drawFrames(
   const { from, to } = stretch ?? { from: 0, to: all.length };
   let index = from;
   let shown = Number.NaN;
-  let shownAt = 0;
+  let lying: Overlay[] = [];
   for await (const picture of media.framesAt(all.slice(from, to).map((f) => f.source))) {
-    const { source, at, duration } = all[index];
-    const time = picture?.time ?? shown;
-    const same = time === shown && !overlaysDiffer(project, shownAt, source);
+    const { time, at, duration } = all[index];
+    const begun = picture?.time ?? shown;
+    // On one and the same picture, nothing moves.
+    const overlays = overlaysOn(project, begun, time, media.frameRate);
+    const same = begun === shown && overlays.length === lying.length && overlays.every((o, i) => o === lying[i]);
     if (picture) {
-      if (!same) renderFrame(context, picture, project, media, { time: source });
+      if (!same) renderFrame(context, picture, project, media, { time });
       picture.close();
     }
-    shown = time;
-    shownAt = source;
+    shown = begun;
+    lying = overlays;
     if (!(await visit({ index, count: all.length, at, duration, same }))) return;
     index++;
   }

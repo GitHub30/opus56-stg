@@ -101,6 +101,7 @@ describe('timeline', () => {
     const s = cutRanges(ten, [{ start: 0, end: 0.1 }, { start: 0.4, end: 1 }], 'manual');
     const near = (...times: number[]) => times.map((t) => expect.closeTo(t, 9));
     expect(outputFrames(s, 10, 10).slice(0, 5).map((f) => f.source)).toEqual(near(0.15, 0.25, 0.35, 1.05, 1.15));
+    expect(outputFrames(s, 10, 10).slice(0, 5).map((f) => f.time)).toEqual(near(0.1, 0.2, 0.3, 1, 1.1));
     expect([0, 0.3, 0.29999999].map((t) => toSource(s, t))).toEqual(near(0.1, 1, 1));
 
     let seed = 7;

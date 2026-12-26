@@ -152,6 +152,23 @@ export function placeAt(overlay: Overlay, time: number): Rect {
 
 export const isShown = (overlay: Overlay, time: number) => time >= overlay.start && time < overlay.end;
 
+/** Files round when their pictures begin, many to a thousandth of a second. */
+const HAIR = 1e-3;
+
+/**
+ * What lies on a picture that began at `begun`, when it is looked at at `time`. Whatever comes or goes halfway through a
+ * picture is there for all of it: the player and an export look at the same one at different moments, and what is hidden
+ * at one of them must not show at the other.
+ *
+ * @param rate pictures per second where something moves. Where nothing does, one may stay for minutes, and only its first
+ *   moment is taken as a whole.
+ */
+export function overlaysOn({ overlays }: Project, begun: number, time: number, rate: number): Overlay[] {
+  const until = begun + 1 / rate;
+  if (time >= until) return overlays.filter((overlay) => isShown(overlay, time));
+  return overlays.filter(({ start, end }) => start < until - HAIR && end > begun + HAIR);
+}
+
 /** Whether two versions of an overlay cover the same thing at the same time. */
 export const inPlace = (a: Overlay, b: Overlay) =>
   a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.start === b.start && a.end === b.end && a.path === b.path;

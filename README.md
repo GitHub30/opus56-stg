@@ -112,6 +112,8 @@ npx wrangler secret put GEMINI_API_KEY --config worker/wrangler.jsonc
 npm run deploy:worker
 ```
 
+中継サーバーは、答えを確かめてから決まった形で返します。`worker/` や `shared/` でその形を変えたときは、サイトを公開する直前に中継サーバーを配備してください。版がずれている間は、無料モードのAIが「回答を読み取れませんでした」と表示します。
+
 ## 構成
 
 | 場所 | 内容 |

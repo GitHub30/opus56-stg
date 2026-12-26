@@ -225,6 +225,61 @@ test('asks for the microphone where it can be seen, and before the countdown', a
   await expect(page.locator('.camera__count')).toHaveText('3');
 });
 
+test('the board stays as it is when it is changed while the browser asks for the microphone', async ({ page }) => {
+  await page.addInitScript(() => {
+    const media = navigator.mediaDevices;
+    const getUserMedia = media.getUserMedia.bind(media);
+    media.getUserMedia = async (options) => {
+      await new Promise((resolve) => Object.assign(window, { answer: resolve }));
+      return getUserMedia(options);
+    };
+  });
+  await page.goto('');
+  await page.locator('.tile', { hasText: 'Whiteboard' }).click();
+  await page.getByLabel('Microphone').check();
+  await page.getByLabel('Only record while drawing').uncheck();
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  await expect(page.getByText('The browser is asking for the microphone.')).toBeVisible();
+  await page.getByRole('button', { name: 'Dark board' }).click();
+  await page.evaluate(() => (window as unknown as { answer(): void }).answer());
+  await expect(page.locator('.rec-clock')).toContainText('0:01', { timeout: 8000 });
+  const paper = () => page.locator('.board__paper').evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext('2d')!.getImageData(9, 9, 1, 1).data.slice(0, 3)].join());
+  expect(await paper()).toBe('21,25,26');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.locator('.tl__track')).toBeVisible();
+  await makeFile(page, { format: 'APNG' });
+  const seen = await look(page, (await download(page)).bytes, 'image/apng', [0, 0.5], [[0.5, 0.5]]);
+  for (const [color] of seen.colors) expect(near(color, '21,25,26'), color).toBe(true);
+});
+
+test('says so when the microphone cannot be mixed with the system sound', async ({ page }) => {
+  await fakeScreen(page, { sound: true });
+  // The mixer is the only one that asks for a rate. It never gets going, as on a machine without any sound output.
+  await page.addInitScript(() => {
+    window.AudioContext = class extends AudioContext {
+      private readonly stuck: boolean;
+      constructor(options?: AudioContextOptions) {
+        super(options);
+        this.stuck = options?.sampleRate !== undefined;
+      }
+      override get state() { return this.stuck ? 'suspended' : super.state; }
+      override resume() { return this.stuck ? new Promise<void>(() => {}) : super.resume(); }
+    };
+  });
+  await page.goto('');
+  await page.getByLabel('System sound').check();
+  await page.getByLabel('Microphone').check();
+  await page.locator('.launcher__record').click();
+  await expect(page.locator('.rec-clock')).toBeVisible();
+  await expect(page.locator('.toast')).toContainText('The microphone could not be used');
+  await show(page, 'other');
+  await wait(1.5);
+  await page.evaluate(() => window.stopSharing());
+  await expect(page.locator('.tl__track')).toBeVisible();
+  await makeFile(page, { format: 'MP4' });
+  expect((await look(page, (await download(page)).bytes, 'video/mp4', [], [])).tone).toBeCloseTo(440, -1);
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
   test('the microphone can be switched on right where a recording starts', async ({ page }) => {

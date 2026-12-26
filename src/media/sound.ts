@@ -12,9 +12,17 @@ export interface Pcm {
 /** Fades this long hide the click of a waveform that starts or stops abruptly at a cut. */
 const FADE = 0.004;
 
+/** Up to here, sound is left as it is. */
+const KNEE = 0.8;
+/** Several channels may add up to more than there is room for. The loudest moments are bent, so that they need not be cut off. */
+const bend = (value: number) => {
+  const over = Math.abs(value) - KNEE;
+  return over > 0 ? Math.sign(value) * (KNEE + (1 - KNEE) * Math.tanh(over / (1 - KNEE))) : value;
+};
+
 /**
- * Surround sound for two speakers. Decoders hand over the front ones first, then the centre, where voices come from, the
- * bass, and those at the sides and behind.
+ * Surround sound for two speakers, as loud as browsers play it. Decoders hand over the front ones first, then the centre,
+ * where voices come from, the bass, and those at the sides and behind.
  */
 export function toStereo([left, right, ...others]: Float32Array[]): Float32Array[] {
   const out = [left.slice(), right.slice()];
@@ -26,7 +34,7 @@ export function toStereo([left, right, ...others]: Float32Array[]): Float32Array
   if (others.length > 2) others.shift();
   if (centre) for (const side of [0, 1]) add(centre, side);
   others.forEach((plane, i) => add(plane, i % 2));
-  return out;
+  return out.map((plane) => plane.map(bend));
 }
 
 /**

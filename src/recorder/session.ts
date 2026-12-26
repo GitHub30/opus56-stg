@@ -191,9 +191,9 @@ export class Session {
     const works = await running(mixer);
     if (!works || (!direct && tracks.length === 1)) {
       void mixer.close();
-      if (works || direct) return tracks[0];
-      toast(app.value.record.noMicrophone);
-      return null;
+      // One can do without it, but where there are two, the second is the microphone.
+      if (!works && (!direct || tracks.length > 1)) toast(app.value.record.noMicrophone);
+      return works || direct ? tracks[0] : null;
     }
     this.mixer = mixer;
     const out = mixer.createMediaStreamDestination();

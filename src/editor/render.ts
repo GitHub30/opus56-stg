@@ -1,5 +1,5 @@
 import type { Frame } from '../media/source.ts';
-import { cropPixels, isShown, placeAt, turnedSize, type Overlay, type Project, type Rect } from './project.ts';
+import { cropPixels, overlaysOn, placeAt, turnedSize, type Overlay, type Project, type Rect } from './project.ts';
 
 export type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -197,7 +197,7 @@ function drawSpotlight(context: Context2D, overlay: Overlay, box: Box, unit: num
 
 /** Draws one finished picture: turned, cropped, scaled to the canvas, with everything that covers it at that moment. */
 export function renderFrame(
-  context: Context2D, frame: Frame, project: Project, source: { width: number; height: number },
+  context: Context2D, frame: Frame, project: Project, source: { width: number; height: number; frameRate: number },
   options: { cropped?: boolean; time?: number } = {},
 ): void {
   const { cropped = true, time = frame.time } = options;
@@ -222,8 +222,7 @@ export function renderFrame(
   const result = cropPixels(project, source.width, source.height);
   const unit = (Math.max(result.height, result.width * 0.45) / 100) * sx;
   const detail = sx * (Math.min(turned.width, turned.height) / 1080);
-  for (const overlay of project.overlays) {
-    if (!isShown(overlay, time)) continue;
+  for (const overlay of overlaysOn(project, frame.time, time, source.frameRate)) {
     // A followed area is known for each frame, not for the moments in between, at which exports may ask for it.
     const place = placeAt(overlay, overlay.path ? frame.time : time);
     const box = toCanvas(place, turned, view, sx, sy);

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  cropPixels, cropToRatio, flipProject, newProject, placeAt, turnedSize, turnProject, type Overlay, type Project,
+  cropPixels, cropToRatio, flipProject, newProject, overlaysOn, placeAt, turnedSize, turnProject, type Overlay, type Project,
 } from '~/editor/project.ts';
 import { wrapText } from '~/editor/render.ts';
-import { outputDuration } from '~/editor/timeline.ts';
+import { outputDuration, outputFrames, setSpeed, wholeSource } from '~/editor/timeline.ts';
+import { randomizer } from './helpers.ts';
 
 const overlay = (change: Partial<Overlay>): Overlay => ({
   id: 'a', kind: 'mosaic', x: 0.1, y: 0.2, w: 0.3, h: 0.1, start: 0, end: 5, color: '#000000', size: 5, by: 'user', ...change,
@@ -48,6 +49,35 @@ describe('project', () => {
     close({ x, y, w, h }, { x: 0.8, y: 0.2, w: 0, h: 0.3 });
     const flipped = flipProject(arrow).overlays[0];
     close(flipped, { x: 0.8, y: 0.2, w: -0.3, h: 0 });
+  });
+
+  it('hides in every export what was hidden in the player at any moment', () => {
+    const random = randomizer(11);
+    const least = 1.1e-3;
+    for (const rate of [12, 24, 25, 30, 60])
+      for (const fps of [10, 15, 25, 30, 60])
+        for (const speed of [0.25, 1, 1.5, 4]) {
+          // Many files round when their pictures begin.
+          const starts = Array.from({ length: 5 * rate + 1 }, (_, i) => Math.round((i / rate) * 1000) / 1000);
+          const cover = { start: 1 + random(), end: 3 + random() };
+          const now = { ...newProject(5), overlays: [overlay(cover)] };
+          for (const { time, source } of outputFrames(setSpeed(wholeSource(5), { start: 0, end: 5 }, speed), fps, rate)) {
+            const picture = starts.findLastIndex((start) => start <= source + 1e-3);
+            const [begun, next] = [starts[picture], starts[picture + 1] ?? 5];
+            const isHidden = overlaysOn(now, begun, time, rate).length > 0;
+            const what = `${rate} → ${fps} fps, ${speed}×, ${cover.start}–${cover.end}, picture of ${begun}`;
+            if (cover.start < next - least && cover.end > begun + least) expect(isHidden, what).toBe(true);
+            // And not much more than that.
+            if (cover.start > next + least || cover.end < begun - least) expect(isHidden, what).toBe(false);
+          }
+        }
+  });
+
+  it('comes and goes in time while nothing moves', () => {
+    const now = { ...newProject(60), overlays: [overlay({ start: 20.01, end: 30.02 })] };
+    // One picture stays from the tenth second to the end.
+    const shown = (time: number) => overlaysOn(now, 10, time, 30).length > 0;
+    expect([10, 20, 20.02, 30, 30.03].map(shown)).toEqual([false, false, true, true, false]);
   });
 
   it('crops to whole pixels inside the frame', () => {

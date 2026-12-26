@@ -133,8 +133,9 @@ export async function tidy(): Promise<void> {
   // In this order, since other tabs keep saving: footage is in use until the project that needs it is saved.
   const idle = await idleFootage();
   const { ready, empty } = await stored();
-  // A recording that is being made does not count yet, since it may well be thrown away.
-  for (const { id } of [...empty, ...ready.slice(MOST_PROJECTS)]) await deleteProject(id);
+  // A recording that is being made does not count yet, since it may well be thrown away. What this page takes care of has
+  // an older version in storage at most, and a place of its own.
+  for (const { id } of [...empty, ...ready.filter(({ id }) => !homeless.has(id)).slice(MOST_PROJECTS)]) await deleteProject(id);
   const needed = new Set((await stored()).all.map(({ footage }) => footage));
   // One that is still being written stays until next time.
   await Promise.allSettled(idle.filter((name) => !needed.has(name)).map(deleteFootage));

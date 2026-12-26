@@ -39,6 +39,11 @@ export class Player {
     });
   }
 
+  /** When the picture that is on screen now came up, in source seconds. */
+  get since(): number {
+    return this.frame?.time ?? this.time.peek();
+  }
+
   attach(canvas: HTMLCanvasElement | null) {
     this.canvas = canvas;
     this.paint();
