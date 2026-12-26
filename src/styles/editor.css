@@ -166,7 +166,7 @@ progress:indeterminate::-moz-progress-bar { background: transparent; }
 .tl__head::after { content: ''; position: absolute; top: 5px; left: 4px; width: 16px; height: 16px; border-radius: 50% 50% 50% 0; background: var(--ink); transform: rotate(-45deg); }
 
 /* Dialogs */
-.dialog { --most: 560px; --side: 22px; --below: 22px; width: min(var(--most), calc(100% - 24px)); max-width: none; max-height: calc(100dvh - 24px); margin: auto; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-large); background: var(--surface); color: var(--ink); box-shadow: 0 24px 80px rgb(0 0 0 / 40%); overscroll-behavior: contain; scrollbar-width: thin; }
+.dialog { --most: 560px; --side: 22px; --below: 22px; width: min(var(--most), calc(100% - 24px)); max-width: none; max-height: calc(100dvh - 24px); margin: auto; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-large); background: var(--surface); color: var(--ink); box-shadow: 0 24px 80px rgb(0 0 0 / 40%); overscroll-behavior: contain; scrollbar-width: thin; scroll-padding-block: 56px 100px; }
 /* At the top, where they do not cover the buttons. */
 .dialog .toasts { inset: calc(16px + env(safe-area-inset-top)) 0 auto; }
 .dialog::backdrop { background: rgb(8 10 9 / 62%); }

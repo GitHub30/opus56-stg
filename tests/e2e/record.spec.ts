@@ -186,6 +186,20 @@ test('records the camera and the microphone', async ({ page }) => {
   expect((await look(page, (await download(page)).bytes, 'video/mp4', [], [])).tone).not.toBeNull();
 });
 
+test('the picture never covers the buttons, whatever the shape of the window', async ({ page }) => {
+  for (const tile of ['Camera', 'Whiteboard']) {
+    await page.goto('');
+    await page.locator('.tile', { hasText: tile }).click();
+    if (tile === 'Camera') await expect.poll(() => page.locator('.camera video').evaluate((video: HTMLVideoElement) => video.videoWidth)).toBeGreaterThan(0);
+    for (const [width, height] of [[360, 740], [780, 360], [820, 1180], [1280, 720], [1920, 1080], [2560, 1080]]) {
+      await page.setViewportSize({ width, height });
+      // Only finds out whether a click would arrive.
+      for (const name of ['Start recording', 'Back']) await page.getByRole('button', { name }).click({ trial: true, timeout: 3000 });
+      await page.getByLabel('Microphone').click({ trial: true, timeout: 3000 });
+    }
+  }
+});
+
 test('asks for the microphone where it can be seen, and before the countdown', async ({ page, context }) => {
   await fakeScreen(page);
   await page.addInitScript(() => {

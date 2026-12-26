@@ -11,7 +11,8 @@
 .rec-more { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 
 .camera { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100dvh; background: #0b0d0c; color: #eef1ef; color-scheme: dark; }
-.camera__view { position: relative; display: grid; place-items: center; min-height: 0; }
+/* Without a row of a certain height, the picture takes as much as it likes, and covers the bar. */
+.camera__view { position: relative; display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; min-height: 0; }
 .camera__view video { width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); }
 .camera__count { position: absolute; font-size: 9rem; font-weight: 800; line-height: 1; text-shadow: 0 4px 32px rgb(0 0 0 / 60%); }
 .camera__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 20px; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }

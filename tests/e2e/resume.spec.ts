@@ -282,8 +282,10 @@ test.describe('on a full disk', () => {
   test('a recording that finds no room at all says so', async ({ page, context }) => {
     await page.goto('');
     const browser = await context.newCDPSession(page);
-    const { usage } = await page.evaluate(() => navigator.storage.estimate());
-    await browser.send('Storage.overrideQuotaForOrigin', { origin: new URL(page.url()).origin, quotaSize: usage! + 1000 });
+    // With no room for the list of projects either, there would be no file at all, and the recording would stay in memory.
+    const usage = () => page.evaluate(async () => (await navigator.storage.estimate()).usage!);
+    await expect.poll(usage).toBeGreaterThan(0);
+    await browser.send('Storage.overrideQuotaForOrigin', { origin: new URL(page.url()).origin, quotaSize: (await usage()) + 1000 });
     await draw(page, false);
     await expect(page.getByRole('alert')).toHaveText('The disk is full, so nothing could be recorded.');
     await expect(page.getByRole('button', { name: 'Start recording' })).toBeVisible();
