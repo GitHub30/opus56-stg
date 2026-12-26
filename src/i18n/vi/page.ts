@@ -65,8 +65,10 @@ export const page: PageMessages = {
     video: 'Video',
     none: 'Không hỗ trợ',
     source: 'Nguồn',
-    checked: (date) => `Đã kiểm tra ngày ${date} trên trang chính thức của từng dịch vụ, áp dụng cho tài khoản miễn phí.`,
-    github: 'GitHub nhận video đến 100 MB trong kho lưu trữ thuộc gói trả phí.',
+    paid: 'Gói trả phí',
+    checked: (date) => `Đã kiểm tra ngày ${date} trên trang chính thức của từng dịch vụ. Giới hạn áp dụng cho tài khoản miễn phí, trừ dòng ghi gói trả phí.`,
+    github:
+      'GitHub nhận video đến 100 MB trong kho lưu trữ mà chủ sở hữu dùng gói trả phí, với điều kiện bạn là thành viên hoặc cộng tác viên ở đó, hoặc chính bạn cũng dùng gói trả phí. GIF tối đa 10 MB với mọi gói.',
   },
   edit: {
     title: 'Mọi thứ cần có giữa lúc quay và lúc đăng',
@@ -120,8 +122,8 @@ export const page: PageMessages = {
         'Không. Trình quay nhận ra trang của chính nó trong hình và tự động cắt những khoảnh khắc đó. Nếu cửa sổ luôn hiện, vùng đó sẽ được che. Cả hai đều hoàn tác được.'],
       ['Bản quay của tôi có bị tải lên không?',
         'Không. Việc quay, chỉnh sửa và mã hóa đều chạy trong trình duyệt. Chỉ tính năng AI mới gửi dữ liệu: những ảnh tĩnh hiển thị ở bước xác nhận được gửi đến Gemini API của Google; ở chế độ miễn phí, chúng đi qua một máy chủ trung gian không lưu lại gì.'],
-      ['GIF trên GitHub được tối đa bao nhiêu MB?',
-        '10 MB. Video trong kho lưu trữ gói miễn phí cũng là 10 MB, và 100 MB với gói trả phí. Thiết lập GitHub giữ tệp ngay dưới 10 MB.'],
+      ['GIF và video trên GitHub được tối đa bao nhiêu MB?',
+        'GIF tối đa 10 MB. Video tối đa 10 MB trong kho lưu trữ gói miễn phí và 100 MB trong kho lưu trữ gói trả phí. Mỗi trường hợp có một thiết lập riêng, và cả hai đều giữ tệp ngay dưới giới hạn.'],
       ['Ảnh trên Qiita được tối đa bao nhiêu MB?',
         '10 MB mỗi tệp và tổng cộng 100 MB mỗi tháng. Qiita không nhận video, vì vậy hãy dùng GIF hoặc WebP.'],
       ['Nên dùng GIF hay MP4?',

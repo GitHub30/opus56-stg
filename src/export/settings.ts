@@ -21,7 +21,7 @@ export interface Choices {
   sound: boolean;
 }
 
-const DEFAULTS: Choices = { target: 'github', format: 'gif', custom: 8, priority: 'balanced', width: null, fps: null, sound: true };
+export const DEFAULTS: Choices = { target: 'github', format: 'gif', custom: 8, priority: 'balanced', width: null, fps: null, sound: true };
 const KEY = 'export';
 
 function stored(): Choices {
@@ -44,6 +44,12 @@ export function choose(change: Partial<Choices>) {
 /** Formats that work at a target, best first, as far as this browser can make them. */
 export const formatsFor = (target: Target, makeable: ReadonlySet<FormatId>): FormatId[] =>
   (target === 'custom' || target === 'none' ? FORMATS : service(target).formats).filter((f) => makeable.has(f));
+
+/** The one that is chosen, if it works at a target, or else the best that does. None if this browser can make no such format. */
+export function formatAt(target: Target, chosen: FormatId, makeable: ReadonlySet<FormatId>): FormatId | undefined {
+  const works = formatsFor(target, makeable);
+  return works.includes(chosen) ? chosen : works[0];
+}
 
 export function byteLimit({ target, format, custom }: Choices): number | null {
   if (target === 'none') return null;

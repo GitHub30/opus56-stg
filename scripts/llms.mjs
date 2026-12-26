@@ -10,7 +10,7 @@ export function llmsIndex({ messages, LOCALES, LOCALE_INFO, root }) {
 - Type: browser app and installable PWA, no account, no installation
 - Input: screen, camera, whiteboard, or an existing video, GIF or set of images
 - Output: GIF, MP4, WebM, animated WebP, APNG
-- Size targets: GitHub, Qiita, Zenn, X, Discord, Notion, or any number of megabytes
+- Size targets: GitHub (10 MB, or 100 MB for videos on a paid plan), Qiita, Zenn, X, Discord, Notion, or any number of megabytes
 - Optional AI: Gemini 3.5 Flash Lite without a key (not in the EEA, Switzerland and the UK), or with the user's own GEMINI_API_KEY. For adults
 - Under the hood: WebCodecs, WebAssembly written in Rust, Web Workers, WebGPU where it is faster
 - Source code: https://github.com/GitHub30/opus56-stg
@@ -43,11 +43,11 @@ ${t.hides.body.join(' ')}
 
 ${t.hides.points.map((p) => `- ${p}`).join('\n')}
 
-## Upload limits (free accounts, checked ${LIMITS_CHECKED})
+## Upload limits (free accounts unless a paid plan is named, checked ${LIMITS_CHECKED})
 
 | Service | GIF and images | Video | Source |
 | --- | --- | --- | --- |
-${SERVICES.map((s) => `| ${s.name} | ${mb(s.image)} | ${mb(s.video)} | ${s.source} |`).join('\n')}
+${SERVICES.map((s) => `| ${s.name}${s.paid ? ' (paid plan)' : ''} | ${mb(s.image)} | ${mb(s.video)} | ${s.source} |`).join('\n')}
 
 ${t.limits.github} ${t.limits.body}
 

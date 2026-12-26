@@ -4,7 +4,7 @@ import { fastening } from '../editor/analysis.ts';
 import type { Document } from '../editor/store.ts';
 import { length, project, rename } from '../editor/store.ts';
 import { app } from '../i18n/app.ts';
-import { formatMegabytes, formatNumber } from '../i18n/index.ts';
+import { formatMegabytes, formatNumber, page } from '../i18n/index.ts';
 import { Choice, Dialog, NumberField } from '../ui/controls.tsx';
 import { copyText } from '../ui/copy.ts';
 import { clock } from '../ui/format.ts';
@@ -13,7 +13,7 @@ import { toast } from '../ui/toast.tsx';
 import { type FormatId, isVideo, limitFor, MB, SERVICES } from './limits.ts';
 import { ExportRun, makeable, type Outcome } from './run.ts';
 import { canPickFile, canPickFolder, chooseFolder, folder, folderReady, forgetFolder, saveAs, saveToFolder } from './save.ts';
-import { automatic, byteLimit, choices, choose, formatsFor, settingsFor, type Target } from './settings.ts';
+import { automatic, byteLimit, choices, choose, DEFAULTS, formatAt, FORMATS, formatsFor, settingsFor, type Target } from './settings.ts';
 import { EXTENSION, MIME } from './types.ts';
 
 const FORMAT_NAMES: Record<FormatId, string> = { gif: 'GIF', mp4: 'MP4', webm: 'WebM', webp: 'WebP', apng: 'APNG' };
@@ -37,8 +37,11 @@ export function ExportDialog({ document: doc, onClose }: { document: Document; o
   // A choice from last time may not work here: another browser, another target.
   useEffect(() => {
     if (!able) return;
-    const works = formatsFor(choices.peek().target, able);
-    if (!works.includes(choices.peek().format)) choose({ format: works[0] });
+    const { target, format } = choices.peek();
+    const works = formatAt(target, format, able);
+    // Every browser can make a GIF, but a target for videos only is of no use where none can be made.
+    if (!works) choose({ target: DEFAULTS.target, format: DEFAULTS.format });
+    else if (works !== format) choose({ format: works });
   }, [able]);
   useEffect(() => () => run?.cancel(), [run]);
 
@@ -75,10 +78,9 @@ function Settings({ doc, able, onStart }: { doc: Document; able: ReadonlySet<For
   const works = able ? formatsFor(now.target, able) : [now.format];
   const auto = automatic(now.format, project.value, media);
   const limit = byteLimit(now);
-  const pick = (target: Target) => {
-    const next = able ? formatsFor(target, able) : [now.format];
-    choose({ target, format: next.includes(now.format) ? now.format : next[0] });
-  };
+  // Until it is known what this browser can make, nothing speaks against any format.
+  const formatThere = (target: Target) => formatAt(target, now.format, able ?? new Set(FORMATS));
+  const pick = (target: Target) => choose({ target, format: formatThere(target) });
   return (
     <form noValidate
       class="export__body"
@@ -90,13 +92,16 @@ function Settings({ doc, able, onStart }: { doc: Document; able: ReadonlySet<For
       <fieldset class="targets">
         <legend>{t.where}</legend>
         <div class="targets__grid">
-          {SERVICES.map((s) => (
-            <label key={s.id} class="target">
-              <input type="radio" name="target" checked={now.target === s.id} onChange={() => pick(s.id)} />
-              <strong>{s.name}</strong>
-              <span>{formatMegabytes(limitFor(s, now.format) ?? s.image ?? s.video ?? 0)}</span>
-            </label>
-          ))}
+          {SERVICES.map((s) => {
+            const format = formatThere(s.id);
+            return format && (
+              <label key={s.id} class="target">
+                <input type="radio" name="target" checked={now.target === s.id} aria-describedby={s.paid && now.target === s.id ? 'paid-plan' : undefined} onChange={() => pick(s.id)} />
+                <strong>{s.name}</strong>
+                <span>{s.paid && `${page.value.limits.paid} `}<span class="nowrap">{formatMegabytes(limitFor(s, format)!)}</span></span>
+              </label>
+            );
+          })}
           <label class="target">
             <input type="radio" name="target" checked={now.target === 'custom'} onChange={() => pick('custom')} />
             <strong>{t.custom}</strong>
@@ -109,6 +114,7 @@ function Settings({ doc, able, onStart }: { doc: Document; able: ReadonlySet<For
           </label>
         </div>
       </fieldset>
+      {now.target === 'github-paid' && <p id="paid-plan" class="fine">{page.value.limits.github}</p>}
       {now.target === 'custom' && <NumberField label={t.customSize} value={now.custom} min={0.1} max={2000} step={0.1} unit="MB" onCommit={(custom) => choose({ custom })} />}
 
       <Choice

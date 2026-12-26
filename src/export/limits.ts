@@ -5,17 +5,19 @@
  */
 export const MB = 1_000_000;
 
-export type ServiceId = 'github' | 'qiita' | 'zenn' | 'x' | 'discord' | 'notion';
+export type ServiceId = 'github' | 'github-paid' | 'qiita' | 'zenn' | 'x' | 'discord' | 'notion';
 export type FormatId = 'gif' | 'mp4' | 'webm' | 'webp' | 'apng';
 
 export interface Service {
   id: ServiceId;
   name: string;
+  /** Set when these are the limits of a paid plan. All others are those of free accounts. */
+  paid?: true;
   /** Bytes for an animated image, or null when it takes none. */
   image: number | null;
   /** Bytes for a video, or null when it takes none. */
   video: number | null;
-  /** Formats that play when posted there, best choice first. */
+  /** Formats that are offered for it, best choice first. All of them play when posted there. */
   formats: readonly FormatId[];
   /** The page that states the limit. */
   source: string;
@@ -34,6 +36,17 @@ export const SERVICES: readonly Service[] = [
     image: 10 * MB,
     video: 10 * MB,
     formats: ['gif', 'mp4', 'webm', 'apng'],
+    source: 'https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files',
+  },
+  {
+    // The plan of the repository's owner counts. It allows larger videos, but no larger images. Those are left to the
+    // preset above, or whoever picks 100 MB while a GIF is chosen would get one of 10 MB.
+    id: 'github-paid',
+    name: 'GitHub',
+    paid: true,
+    image: 10 * MB,
+    video: 100 * MB,
+    formats: ['mp4', 'webm'],
     source: 'https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files',
   },
   {

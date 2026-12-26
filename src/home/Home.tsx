@@ -52,17 +52,18 @@ export function Home() {
             {SERVICES.map((s) => (
               <tr key={s.id}>
                 <th scope="row">
-                  {s.name}{' '}
-                  <a href={s.source} rel="noopener" target="_blank" aria-label={`${t.limits.source}: ${s.name}`}>{t.limits.source}</a>
+                  <span class="table__name">{s.name}{s.paid && <>{' '}<span class="table__plan nowrap">{t.limits.paid}</span></>}</span>{' '}
+                  <a href={s.source} rel="noopener" target="_blank" aria-label={`${t.limits.source}: ${s.name}${s.paid ? ` ${t.limits.paid}` : ''}`}>{t.limits.source}</a>
                 </th>
                 {[s.image, s.video].map((limit, i) => (
-                  <td key={i}>{limit === null ? <span class="muted">{t.limits.none}</span> : formatMegabytes(limit)}</td>
+                  <td key={i}>{limit === null ? <span class="muted">{t.limits.none}</span> : <span class="nowrap">{formatMegabytes(limit)}</span>}</td>
                 ))}
               </tr>
             ))}
           </tbody>
         </table>
-        <p class="fine">{t.limits.checked(formatDate(new Date(`${LIMITS_CHECKED}T00:00:00Z`)))} {t.limits.github}</p>
+        <p class="fine">{t.limits.checked(formatDate(new Date(`${LIMITS_CHECKED}T00:00:00Z`)))}</p>
+        <p class="fine">{t.limits.github}</p>
       </section>
 
       <section class="section" aria-labelledby="edit">

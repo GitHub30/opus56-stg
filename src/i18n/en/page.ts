@@ -65,8 +65,10 @@ export const page = {
     video: 'Video',
     none: 'Not accepted',
     source: 'Source',
-    checked: (date: string) => `Checked on ${date} against each service’s own pages, for free accounts.`,
-    github: 'GitHub accepts videos up to 100 MB in repositories on a paid plan.',
+    paid: 'Paid plan',
+    checked: (date: string) => `Checked on ${date} against each service’s own pages. The limits are for free accounts unless a paid plan is named.`,
+    github:
+      'GitHub accepts videos up to 100 MB in repositories whose owner is on a paid plan, if you are a member or collaborator there or on a paid plan yourself. GIFs can be up to 10 MB on every plan.',
   },
   edit: {
     title: 'Everything between recording and posting',
@@ -120,8 +122,8 @@ export const page = {
         'No. The recorder recognises its own page in the footage and cuts those moments automatically. If its window stays visible the whole time, that area is covered instead. You can undo both.'],
       ['Are my recordings uploaded?',
         'No. Recording, editing and encoding all run inside your browser. Only the AI features send anything: the still frames shown in the confirmation go to Google’s Gemini API, in the free mode through a relay that keeps nothing.'],
-      ['How large can a GIF be on GitHub?',
-        '10 MB. The same limit applies to videos in repositories on a free plan, and 100 MB in repositories on a paid plan. The GitHub preset stays just under 10 MB.'],
+      ['How large can a GIF or a video be on GitHub?',
+        'GIFs can be up to 10 MB. Videos can be up to 10 MB in repositories on a free plan, and up to 100 MB in repositories on a paid plan. There is a preset for each, and both stay just under the limit.'],
       ['How large can an image be on Qiita?',
         '10 MB per file and 100 MB per month in total. Qiita does not accept video uploads, so use GIF or WebP.'],
       ['Should I use a GIF or an MP4?',

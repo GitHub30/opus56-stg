@@ -82,6 +82,69 @@ for (const [format, megabytes] of limits) {
   });
 }
 
+test('GitHub with a paid plan: videos may have 100 MB, and GIFs are left to the other preset', async ({ page }) => {
+  const dialog = page.getByRole('dialog');
+  const radio = (name: string) => dialog.getByRole('radio', { name, exact: true });
+  const [free, paid] = [radio('GitHub 10 MB'), radio('GitHub Paid plan 100 MB')];
+  const condition = dialog.getByText('in repositories whose owner is on a paid plan');
+  await openClip(page);
+  await page.locator('.studio__export').click();
+  // A GIF is chosen, but this one leads to a video. So its limit is that of videos right away.
+  await expect(free).toBeChecked();
+  await expect(radio('GIF')).toBeChecked();
+  await expect(radio('X 15 MB')).toBeVisible();
+  await expect(condition).toHaveCount(0);
+  await paid.check({ force: true });
+  await expect(radio('MP4')).toBeChecked();
+  await expect(radio('GIF')).toHaveCount(0);
+  await expect(paid).toHaveAccessibleDescription(/if you are a member or collaborator there or on a paid plan yourself/);
+  // Where no videos are taken, a GIF takes its place again.
+  await radio('Qiita 10 MB').check({ force: true });
+  await expect(radio('GIF')).toBeChecked();
+  await expect(condition).toHaveCount(0);
+  await paid.check({ force: true });
+  await radio('WebM').check({ force: true });
+  // X takes no WebM, but an MP4, which may be larger there than a GIF.
+  await expect(radio('X 512 MB')).toBeVisible();
+  await free.check({ force: true });
+  await expect(radio('WebM')).toBeChecked();
+  await paid.check({ force: true });
+  await radio('MP4').check({ force: true });
+
+  // The choice is still there the next time.
+  await page.goto('about:blank');
+  await openClip(page);
+  await page.locator('.studio__export').click();
+  await expect(paid).toBeChecked();
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Ready' })).toBeVisible(work);
+  await expect(dialog.locator('.export__size')).toContainText('of 100 MB');
+  // A small clip does not grow to fill the limit.
+  await expect(dialog.getByText('already the best quality')).toBeVisible();
+  const { name, bytes } = await download(page);
+  expect(name).toBe('quarters.mp4');
+  expect(bytes.length).toBeLessThan(5e6);
+  expect((await look(page, bytes, TYPES.MP4, [], [])).tone).toBeCloseTo(440, -1);
+});
+
+test('a browser that can make no videos offers no limit that is for videos only', async ({ page }) => {
+  await page.addInitScript(() => {
+    // As if it had been chosen before an update took the encoders away.
+    if (!localStorage.getItem('kr.export')) localStorage.setItem('kr.export', JSON.stringify({ target: 'github-paid', format: 'mp4' }));
+    Object.defineProperty(window, 'VideoEncoder', { value: undefined });
+  });
+  await openClip(page);
+  await page.locator('.studio__export').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('radio', { name: 'GitHub 10 MB', exact: true })).toBeChecked();
+  await expect(dialog.getByRole('radio', { name: 'GIF', exact: true })).toBeChecked();
+  await expect(dialog.getByRole('radio', { name: 'GitHub Paid plan 100 MB', exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('radio', { name: 'MP4', exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Ready' })).toBeVisible(work);
+  expect((await download(page)).name).toBe('quarters.gif');
+});
+
 test('WebM: letters stay sharp below 0.1 MB', async ({ page }) => {
   await openClip(page, 'orders.mp4');
   await makeFile(page, { format: 'WebM', target: 0.1 });
