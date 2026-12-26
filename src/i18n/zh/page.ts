@@ -35,8 +35,10 @@ export const page: PageMessages = {
     microphone: '麦克风',
     frameRate: '帧率',
     resume: '继续上次的编辑',
-    resumeWhen: (name, when) => `${name}（${when}编辑）`,
-    discard: '放弃',
+    edited: (when) => `${when}编辑`,
+    discard: (name) => `删除“${name}”`,
+    discarded: (name) => `已删除“${name}”。`,
+    undo: '撤销',
   },
   demo: {
     cut: '自动剪掉',
@@ -73,7 +75,7 @@ export const page: PageMessages = {
       ['隐藏隐私内容', '马赛克、模糊或纯色遮盖，可用于整段或几秒钟，还能在页面滚动时跟随目标。'],
       ['突出重点', '文字、箭头、方框和聚光灯，只在需要的时候出现。'],
       ['跳过无聊片段', '找出没有变化的时段，一次删除或加快播放。'],
-      ['随时反悔', '所有操作都能撤销，上次的项目会保存在此浏览器中。'],
+      ['随时反悔', '所有操作都能撤销，最近的五个项目会保存在此浏览器中。'],
     ],
   },
   steps: {

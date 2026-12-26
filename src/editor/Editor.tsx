@@ -1,5 +1,5 @@
 import { useComputed } from '@preact/signals';
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { Header } from '../app/Header.tsx';
 import { ExportDialog } from '../export/ExportDialog.tsx';
 import { app } from '../i18n/app.ts';
@@ -17,7 +17,7 @@ import { CropPanel, CutPanel, HidePanel, MarkPanel, ratioOf, SpeedPanel } from '
 import { Player } from './player.ts';
 import { turnedSize } from './project.ts';
 import { Stage } from './Stage.tsx';
-import { canRedo, canUndo, chosen, cropRatio, current, type Document, keptCount, length, project, range, redo, rename, setPoster, tool, type Tool, undo } from './store.ts';
+import { canRedo, canUndo, chosen, cropRatio, current, flush, keptCount, length, project, range, redo, rename, setPoster, tool, type Document, type Tool, undo } from './store.ts';
 import { Timeline, zoom } from './Timeline.tsx';
 import { nextKept, outputDuration, toOutput } from './timeline.ts';
 
@@ -157,6 +157,11 @@ export function Editor({ onHome }: { onHome: () => void }) {
       stopAnalysis();
     };
   }, [player]);
+
+  // On the way to the start page, which shows a small picture of the project. That can only be made while the canvas is there.
+  useLayoutEffect(() => () => {
+    if (current.peek()?.media === media) void flush();
+  }, [media]);
 
   const openExport = () => {
     player.pause();

@@ -1,9 +1,9 @@
 import { effect, signal } from '@preact/signals';
 import { launch } from '../app/launch.ts';
 import { view } from '../app/state.ts';
-import { lastProject } from '../home/Launcher.tsx';
+import { projects } from '../home/Projects.tsx';
 import { page } from '../i18n/index.ts';
-import { db } from '../storage/db.ts';
+import { listProjects, revision, tidy } from '../storage/projects.ts';
 import { toast } from '../ui/toast.tsx';
 
 const BASE = import.meta.env.BASE_URL;
@@ -56,15 +56,22 @@ async function follow(address: URL) {
   else if (start === 'screen') document.querySelector<HTMLElement>('.launcher__record')?.focus();
 }
 
-/** Shows the project that was open last, whenever the start page is. */
-function rememberProject() {
-  let url: string | null = null;
+/** Shows the projects from earlier visits whenever the start page is shown. */
+function rememberProjects() {
+  let pictures: string[] = [];
+  const show = (picture: Blob) => {
+    const url = URL.createObjectURL(picture);
+    pictures.push(url);
+    return url;
+  };
   effect(() => {
+    void revision.value;
     if (view.value !== 'home') return;
-    db.get<{ name: string; savedAt: number; image: Blob | null }>('project').then((saved) => {
-      if (url) URL.revokeObjectURL(url);
-      url = saved?.image ? URL.createObjectURL(saved.image) : null;
-      lastProject.value = saved ? { name: saved.name, savedAt: saved.savedAt, image: url } : null;
+    listProjects().then((all) => {
+      const before = pictures;
+      pictures = [];
+      projects.value = all.map(({ id, name, savedAt, image }) => ({ id, name, savedAt, image: image && show(image) }));
+      before.forEach(URL.revokeObjectURL);
     }, () => undefined);
   });
 }
@@ -103,14 +110,14 @@ export function afterStart() {
     installer.value = event;
   });
   addEventListener('appinstalled', () => (installer.value = null));
-  rememberProject();
+  rememberProjects();
 
   const opened = new URL(location.href);
-  const reloaded = history.state?.kr === 'edit';
+  const reloaded: string | null = history.state?.kr === 'edit' ? history.state.project : null;
   history.replaceState(null, '', opened.pathname + opened.hash);
   if (opened.searchParams.has('start')) void follow(opened);
   // Someone who reloads the editor wants to go on with what was in it.
-  else if (reloaded) launch.resume();
+  else if (reloaded) launch.resume(reloaded);
 
   let first: string | null = opened.href;
   window.launchQueue?.setConsumer(async ({ files = [], targetURL }) => {
@@ -121,7 +128,11 @@ export function afterStart() {
     } else if (targetURL && !known) void follow(new URL(targetURL));
   });
 
-  const quiet = () => (window.requestIdleCallback ?? setTimeout)(() => void keepOffline().catch((error: unknown) => console.warn('No offline copy', error)));
+  const quiet = () => (window.requestIdleCallback ?? setTimeout)(() => {
+    keepOffline().catch((error: unknown) => console.warn('No offline copy', error));
+    // What a tab leaves behind when it is closed too early.
+    tidy().catch(() => undefined);
+  });
   if (document.readyState === 'complete') quiet();
   else addEventListener('load', quiet, { once: true });
 }

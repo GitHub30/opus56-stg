@@ -1,9 +1,11 @@
 import { computed, effect, signal } from '@preact/signals';
 import { hold } from '../app/hold.ts';
+import { app } from '../i18n/app.ts';
 import type { MediaFile } from '../media/source.ts';
 import type { Interval } from '../recorder/autocut.ts';
-import { db } from '../storage/db.ts';
-import { sweepRecordings } from '../storage/recordings.ts';
+import { type Claim, keepFootage } from '../storage/footage.ts';
+import { loadProject, saveProject, tidy } from '../storage/projects.ts';
+import { toast } from '../ui/toast.tsx';
 import { newProject, type HideKind, type MarkKind, type Project, type Ratio } from './project.ts';
 import { kept, outputDuration, segmentAt } from './timeline.ts';
 
@@ -11,10 +13,10 @@ export type Tool = 'cut' | 'crop' | 'hide' | 'mark' | 'speed' | 'ai';
 
 /** What is being edited. Files are kept so workers can open them for themselves. */
 export interface Document {
+  id: string;
   name: string;
   files: Blob[];
-  /** Name in private storage when it is a recording, so it need not be stored twice. */
-  stored: string | null;
+  footage: Claim;
   media: MediaFile;
 }
 
@@ -80,19 +82,9 @@ export function target(time: number): Interval {
   return segments[segmentAt(segments, time)];
 }
 
-interface Saved {
-  name: string;
-  savedAt: number;
-  files: Blob[] | null;
-  stored: string | null;
-  project: Project;
-  image: Blob | null;
-}
-const KEY = 'project';
-
-/** Opens a document in place of the current one. */
-export function openDocument(document: Document, start: Project) {
-  current.peek()?.media.dispose();
+/** Opens a document in place of the current one. `isSaved`: it comes from storage just like that. */
+export function openDocument(document: Document, start: Project, isSaved = false) {
+  closeDocument();
   openGroup = null;
   past.value = [];
   future.value = [];
@@ -102,6 +94,7 @@ export function openDocument(document: Document, start: Project) {
   cropRatio.value = 'free';
   project.value = start;
   current.value = document;
+  if (isSaved) settle();
 }
 
 /** A name that can also be used for files. Returns what it became. */
@@ -113,8 +106,14 @@ export function rename(name: string): string {
   return clean;
 }
 
-export function closeDocument() {
-  current.peek()?.media.dispose();
+/** Closes what is open. Its latest changes are saved, unless it is to be forgotten. */
+export function closeDocument(keep = true) {
+  const document = current.peek();
+  if (!document) return;
+  if (!keep) settle();
+  void flush().then(() => document.footage.release());
+  document.media.dispose();
+  takePoster = null;
   current.value = null;
 }
 
@@ -122,42 +121,62 @@ export function closeDocument() {
 let takePoster: (() => Promise<Blob | null>) | null = null;
 export const setPoster = (take: typeof takePoster) => void (takePoster = take);
 
-async function save() {
-  const document = current.peek();
-  if (!document) return;
-  const { name, files, stored } = document;
-  const state = project.peek();
-  const image = (await takePoster?.().catch(() => null)) ?? null;
-  // Something else was opened in the meantime. It is saved in its own time.
-  if (current.peek()?.media !== document.media) return;
-  const record: Saved = { name, savedAt: Date.now(), files: stored ? null : files, stored, project: state, image };
-  await db.put(KEY, record);
-  await sweepRecordings(stored);
+/** Counts the changes, and how many of them are saved or about to be. */
+let changes = 0;
+let saved = 0;
+let timer = 0;
+/** What is going on in storage, one after the other, so that an older state never replaces a newer one. */
+let work: Promise<unknown> = Promise.resolve();
+
+/** Nothing of what has happened so far needs saving. */
+function settle() {
+  saved = changes;
+  clearTimeout(timer);
+  hold('unsaved', false);
 }
 
-let timer = 0;
-let changes = 0;
+/** Saves at once what has not been saved yet. */
+export async function flush(): Promise<void> {
+  const document = current.peek();
+  if (document && saved !== changes) {
+    clearTimeout(timer);
+    saved = changes;
+    // Drawn now, since the player may be gone in a moment.
+    const image = takePoster?.().catch(() => null) ?? null;
+    work = work.then(save.bind(null, document, project.peek(), image, saved));
+  }
+  await work;
+}
+
+async function save({ id, name, files, footage }: Document, project: Project, poster: Promise<Blob | null> | null, upTo: number) {
+  try {
+    await keepFootage(footage.name, files);
+    const image = (await poster) ?? (await loadProject(id))?.image ?? null;
+    await saveProject({ id, name, savedAt: Date.now(), footage: footage.name, project, image });
+  } catch (error) {
+    // Storage may be off or full. The project then only lives as long as the page.
+    console.warn('Could not save the project', error);
+    if (current.peek()?.id !== id || unsaved === id) return;
+    unsaved = id;
+    toast(app.peek().editor.notSaved, { tone: 'error', seconds: 15 });
+    return;
+  }
+  if (upTo === changes) hold('unsaved', false);
+  await tidy().catch((error: unknown) => console.warn(error));
+}
+/** The project whose owner knows that it cannot be saved. */
+let unsaved: string | null = null;
+
 /** Saves the project whenever it changes, a moment after the last change. */
 effect(() => {
   void project.value;
-  const change = ++changes;
-  hold('unsaved', current.value !== null);
   if (!current.value) return;
+  changes++;
+  hold('unsaved', true);
   clearTimeout(timer);
-  timer = window.setTimeout(async () => {
-    try {
-      await save();
-      if (change === changes) hold('unsaved', false);
-    } catch (error) {
-      // Storage may be off or full. The project then only lives as long as the page.
-      console.warn('Could not save the project', error);
-    }
-  }, 900);
+  timer = window.setTimeout(() => void flush(), 900);
 });
-
-export const loadSaved = () => db.get<Saved>(KEY);
-export async function forgetSaved() {
-  clearTimeout(timer);
-  await db.remove(KEY);
-  await sweepRecordings(null);
-}
+// Phones close pages in the background without saying so.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') void flush();
+});

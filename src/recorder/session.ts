@@ -41,7 +41,8 @@ export class Session {
   constructor(
     readonly source: RecordSource,
     private readonly options: StartOptions,
-    private readonly done: (recording: Recording) => void,
+    /** Takes over what was recorded. */
+    private readonly done: (recording: Recording) => Promise<void>,
   ) {}
 
   /** Opens the browser's picker and records what is chosen. Has to be called from a click. */
@@ -163,14 +164,16 @@ export class Session {
     this.phase.value = { name: 'saving' };
     try {
       const recording = await recorder.stop();
-      if (!this.closed) this.done(recording);
+      this.release();
+      if (this.closed) recording.footage.release();
+      else await this.done(recording);
     } catch (error) {
       console.warn(error);
-      this.phase.value = { name: 'idle', problem: app.value.record.failed };
-    } finally {
-      this.recorder = null;
       this.release();
+      this.phase.value = { name: 'idle', problem: app.value.record.failed };
     }
+    this.recorder = null;
+    hold('recording', false);
   }
 
   cancel() {
@@ -178,10 +181,11 @@ export class Session {
     void this.recorder?.cancel();
     this.recorder = null;
     this.release();
+    hold('recording', false);
   }
 
+  /** Gives back the screen, the camera and the microphone. */
   private release() {
-    hold('recording', false);
     for (const stream of this.streams) for (const track of stream.getTracks()) track.stop();
     this.streams = [];
     this.preview.value = null;

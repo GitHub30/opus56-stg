@@ -5,9 +5,8 @@ import { enter, goHome } from '../app/launch.ts';
 import { startOptions, view, type RecordSource } from '../app/state.ts';
 import { Editor } from '../editor/Editor.tsx';
 import { newProject } from '../editor/project.ts';
-import { closeDocument, current, forgetSaved, loadSaved, openDocument } from '../editor/store.ts';
+import { closeDocument, current, flush, openDocument } from '../editor/store.ts';
 import { restoreFolder } from '../export/save.ts';
-import { lastProject } from '../home/Launcher.tsx';
 import { app, formatSeconds, loadAppLocale } from '../i18n/app.ts';
 import { locale } from '../i18n/index.ts';
 import { LOCALE_INFO } from '../i18n/locales.ts';
@@ -17,7 +16,8 @@ import { CameraScreen } from '../recorder/CameraScreen.tsx';
 import type { Recording } from '../recorder/engine.ts';
 import { RecorderScreen } from '../recorder/RecorderScreen.tsx';
 import { Session } from '../recorder/session.ts';
-import { readRecording } from '../storage/recordings.ts';
+import { claim, readFootage } from '../storage/footage.ts';
+import { loadProject } from '../storage/projects.ts';
 import { toast } from '../ui/toast.tsx';
 
 // Everything that is not needed for the start page. Loaded once, when it is first needed.
@@ -28,20 +28,21 @@ const session = signal<Session | null>(null);
 
 export async function record(source: RecordSource) {
   session.value?.cancel();
-  const next = new Session(source, startOptions.peek(), (recording) => void finish(recording));
+  const next = new Session(source, startOptions.peek(), finish);
   session.value = next;
   if (source === 'screen') await next.recordScreen();
   else if (source === 'camera') await next.openCamera();
 }
 
-async function finish({ file, stored, plan }: Recording) {
+async function finish({ file, footage, plan }: Recording) {
   const files = [file];
   try {
     const media = await openMedia(files);
     const start = newProject(media.duration, plan);
-    openDocument({ name: nameFor(new Date()), files, stored, media }, start);
+    const id = crypto.randomUUID();
+    openDocument({ id, name: nameFor(new Date()), files, footage, media }, start);
     session.value = null;
-    enter('edit');
+    enter('edit', id);
     const t = app.value.editor.opened;
     if (plan.mode === 'mask') toast(t.cover, { seconds: 8 });
     if (plan.mode === 'cut') {
@@ -50,6 +51,7 @@ async function finish({ file, stored, plan }: Recording) {
     }
   } catch (error) {
     console.warn(error);
+    footage.release();
     session.value = null;
     goHome();
     toast(app.value.record.failed, { tone: 'error' });
@@ -69,39 +71,44 @@ export async function open(files: File[]) {
   const chosen = pictures.length === sorted.length ? sorted : [sorted.find((f) => !f.type.startsWith('image/'))!];
   try {
     const media = await openMedia(chosen);
-    openDocument({ name: chosen[0].name.replace(/\.[^.]+$/, '') || 'recording', files: chosen, stored: null, media }, newProject(media.duration));
-    enter('edit');
+    const id = crypto.randomUUID();
+    openDocument({ id, name: chosen[0].name.replace(/\.[^.]+$/, '') || 'recording', files: chosen, footage: await claim(), media }, newProject(media.duration));
+    enter('edit', id);
   } catch (error) {
     console.warn(error);
     toast(app.value.editor.openFailed[error instanceof OpenError ? error.problem : 'broken'], { tone: 'error' });
   }
 }
 
-export async function resume() {
-  // Still open from before.
-  if (current.value) return enter('edit');
+/** Goes on with a project from an earlier visit, or from before the start page was opened. */
+export async function resume(id: string) {
+  if (isOpen(id)) return enter('edit', id);
+  const t = app.value.editor;
+  const saved = await loadProject(id).catch(() => undefined);
+  const footage = saved && (await claim(saved.footage));
+  const files = footage && (await readFootage(footage.name).catch(() => null));
+  if (!files) {
+    footage?.release();
+    return void toast(t.resumeFailed, { tone: 'error' });
+  }
   try {
-    const saved = await loadSaved();
-    const file = saved?.stored ? await readRecording(saved.stored) : null;
-    const files = file ? [file] : saved?.files;
-    if (!saved || !files) throw new Error('The recording is gone');
     const media = await openMedia(files);
-    openDocument({ name: saved.name, files, stored: saved.stored, media }, saved.project);
-    enter('edit');
+    openDocument({ id, name: saved.name, files, footage, media }, saved.project, true);
+    enter('edit', id);
   } catch (error) {
     console.warn(error);
-    await discard();
-    toast(app.value.editor.resumeFailed, { tone: 'error' });
+    footage.release();
+    toast(t.openFailed[error instanceof OpenError ? error.problem : 'broken'], { tone: 'error' });
   }
 }
 
-export async function discard() {
-  closeDocument();
-  lastProject.value = null;
-  await forgetSaved();
+/** Closes a project that is about to be deleted, and waits until nothing is being saved any more. */
+export async function abandon(id: string) {
+  if (isOpen(id)) closeDocument(false);
+  await flush();
 }
 
-export const hasProject = () => current.value !== null;
+export const isOpen = (id: string) => current.value?.id === id;
 export const isRecording = () => {
   const phase = session.value?.phase.value.name;
   return phase === 'recording' || phase === 'saving';

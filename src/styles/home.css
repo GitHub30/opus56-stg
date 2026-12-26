@@ -24,11 +24,16 @@ h1 { font-size: clamp(2rem, 1.35rem + 3vw, 3.5rem); font-weight: 800; letter-spa
 .tile svg { margin-bottom: 4px; color: var(--accent-text); }
 .tile span { color: var(--muted); font-size: 0.8125rem; }
 .launcher__drop { margin-top: 12px; padding-inline: 4px; color: var(--muted); font-size: 0.875rem; }
-.resume { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
-.resume img { width: 80px; height: 50px; border-radius: 6px; object-fit: cover; background: var(--sunken); }
-.resume div { flex: 1 1 150px; min-width: 0; line-height: 1.4; }
-.resume strong { display: block; }
-.resume span { display: block; overflow: hidden; color: var(--muted); font-size: 0.875rem; text-overflow: ellipsis; white-space: nowrap; }
+.projects { margin-top: 18px; }
+.projects h3 { padding-inline: 4px; font-size: 0.9375rem; font-weight: 700; }
+.projects ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin-top: 8px; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--line); }
+.projects li { display: flex; align-items: center; padding-right: 6px; background: var(--surface); }
+.projects__open { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; padding: 8px 10px; text-align: start; line-height: 1.4; }
+.projects__open:hover { background: var(--sunken); }
+.projects__open img, .projects__open i { flex: none; width: 64px; height: 40px; border-radius: 6px; object-fit: cover; background: var(--sunken); }
+.projects__open span { min-width: 0; }
+.projects__open strong, .projects__open span span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.projects__open span span { color: var(--muted); font-size: 0.875rem; }
 
 /* Demo. Everything that moves uses transform or opacity, on one shared ten-second clock. */
 .demo { --clock: 10s; width: 100%; max-width: 560px; margin-inline: auto; }

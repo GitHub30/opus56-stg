@@ -33,8 +33,13 @@ async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) =>
   });
 }
 
+const startingWith = (prefix: string) => IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+
 export const db = {
   get: <T>(key: string) => run<T | undefined>('readonly', (store) => store.get(key)),
+  /** Everything whose key starts with `prefix`. */
+  all: <T>(prefix: string) => run<T[]>('readonly', (store) => store.getAll(startingWith(prefix))),
+  keys: (prefix: string) => run('readonly', (store) => store.getAllKeys(startingWith(prefix))) as Promise<string[]>,
   put: (key: string, value: unknown) => run('readwrite', (store) => store.put(value, key)),
   remove: (key: string) => run('readwrite', (store) => store.delete(key)),
 };

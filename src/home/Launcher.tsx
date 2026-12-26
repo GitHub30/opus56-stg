@@ -1,14 +1,11 @@
 import { useRef } from 'preact/hooks';
-import { signal } from '@preact/signals';
 import { launch, warmUp } from '../app/launch.ts';
 import { startOptions, type StartOptions } from '../app/state.ts';
-import { formatMoment, page } from '../i18n/index.ts';
+import { page } from '../i18n/index.ts';
 import { IconBoard, IconCamera, IconMic, IconOpen, IconRecord, IconSound } from '../ui/icons.tsx';
+import { Projects } from './Projects.tsx';
 
 export const FILE_TYPES = 'video/*,image/*,.mkv,.mov';
-
-/** The project that was open last, once storage has been read. */
-export const lastProject = signal<{ name: string; savedAt: number; image: string | null } | null>(null);
 
 function set<K extends keyof StartOptions>(key: K, value: StartOptions[K]) {
   startOptions.value = { ...startOptions.value, [key]: value };
@@ -18,7 +15,6 @@ export function Launcher() {
   const t = page.value.start;
   const picker = useRef<HTMLInputElement>(null);
   const options = startOptions.value;
-  const last = lastProject.value;
 
   return (
     <section class="launcher" aria-labelledby="start" onPointerEnter={warmUp} onFocusCapture={warmUp}>
@@ -72,17 +68,7 @@ export function Launcher() {
       />
       <p class="launcher__drop needs-mouse">{t.drop}</p>
 
-      {last && (
-        <div class="resume">
-          {last.image && <img src={last.image} alt="" width="96" height="60" />}
-          <div>
-            <strong>{t.resume}</strong>
-            <span>{t.resumeWhen(last.name, formatMoment(new Date(last.savedAt)))}</span>
-          </div>
-          <button type="button" class="btn btn--small" onClick={() => launch.discard()}>{t.discard}</button>
-          <button type="button" class="btn btn--small btn--primary" onClick={() => launch.resume()}>{t.open}</button>
-        </div>
-      )}
+      <Projects />
     </section>
   );
 }

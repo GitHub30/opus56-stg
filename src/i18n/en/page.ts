@@ -33,8 +33,11 @@ export const page = {
     microphone: 'Microphone',
     frameRate: 'Frame rate',
     resume: 'Continue where you left off',
-    resumeWhen: (name: string, when: string) => `${name}, edited ${when}`,
-    discard: 'Discard',
+    edited: (when: string) => `Edited ${when}`,
+    /** The name of the button that deletes a project. */
+    discard: (name: string) => `Delete ${name}`,
+    discarded: (name: string) => `${name} was deleted.`,
+    undo: 'Undo',
   },
   demo: {
     cut: 'Cut automatically',
@@ -72,7 +75,7 @@ export const page = {
       ['Hide private details', 'Mosaic, blur or a solid box, for the whole clip or a few seconds. It can follow the spot it covers while the page scrolls.'],
       ['Point things out', 'Text, arrows, frames and a spotlight that appear exactly when you want them.'],
       ['Skip the boring parts', 'Find stretches where nothing moves, then remove them or play them faster.'],
-      ['Change your mind', 'Undo everything. Your last project is kept in this browser.'],
+      ['Change your mind', 'Undo everything. Your last five projects are kept in this browser.'],
     ],
   },
   steps: {

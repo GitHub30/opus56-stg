@@ -14,9 +14,10 @@ const load = once(async () => (studio.value = await import('../studio/index.tsx'
 export const warmUp = () => void load().catch(() => undefined);
 
 /** Leaves the start page. The browser's back button returns to it. */
-export function enter(next: 'record' | 'edit') {
-  if (view.value === 'home') history.pushState({ kr: next }, '');
-  else history.replaceState({ kr: next }, '');
+export function enter(next: 'record' | 'edit', project?: string) {
+  const state = { kr: next, project };
+  if (history.state?.kr) history.replaceState(state, '');
+  else history.pushState(state, '');
   view.value = next;
   scrollTo(0, 0);
 }
@@ -47,10 +48,7 @@ export const launch = {
   open(files: File[]) {
     void withStudio((s) => s.open(files));
   },
-  resume() {
-    void withStudio((s) => s.resume());
-  },
-  discard() {
-    void withStudio((s) => s.discard());
+  resume(project: string) {
+    void withStudio((s) => s.resume(project));
   },
 };

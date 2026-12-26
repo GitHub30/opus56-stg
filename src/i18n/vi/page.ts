@@ -35,8 +35,10 @@ export const page: PageMessages = {
     microphone: 'Micrô',
     frameRate: 'Tốc độ khung hình',
     resume: 'Tiếp tục phần đang làm',
-    resumeWhen: (name, when) => `${name}, sửa ${when}`,
-    discard: 'Bỏ',
+    edited: (when) => `Sửa ${when}`,
+    discard: (name) => `Xóa “${name}”`,
+    discarded: (name) => `Đã xóa “${name}”.`,
+    undo: 'Hoàn tác',
   },
   demo: {
     cut: 'Tự động cắt',
@@ -73,7 +75,7 @@ export const page: PageMessages = {
       ['Che thông tin riêng tư', 'Khảm ô, làm mờ hoặc tô kín, cho cả đoạn hay chỉ vài giây. Có thể bám theo chỗ cần che khi trang cuộn.'],
       ['Chỉ ra điểm quan trọng', 'Chữ, mũi tên, khung và đèn rọi hiện đúng lúc bạn muốn.'],
       ['Bỏ qua đoạn nhàm chán', 'Tìm những đoạn không có gì chuyển động, rồi xóa hoặc phát nhanh hơn.'],
-      ['Đổi ý thoải mái', 'Hoàn tác được mọi thao tác. Dự án gần nhất được giữ trong trình duyệt này.'],
+      ['Đổi ý thoải mái', 'Hoàn tác được mọi thao tác. Năm dự án gần nhất được giữ trong trình duyệt này.'],
     ],
   },
   steps: {

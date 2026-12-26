@@ -3,14 +3,13 @@ import {
   BufferTarget, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, MediaStreamAudioTrackSource, MediaStreamVideoTrackSource,
   Mp4OutputFormat, Output, Quality, StreamTarget, WebMOutputFormat, type VideoSample,
 } from 'mediabunny';
-import { createRecordingFile } from '../storage/recordings.ts';
+import { claim, type Claim, createRecordingFile } from '../storage/footage.ts';
 import { type AutoCutPlan, planAutoCut, type Sighting } from './autocut.ts';
 import { analysisSize, detectCurtain } from './curtain.ts';
 
 export interface Recording {
   file: Blob;
-  /** Name in private storage, or null when the recording is only in memory. */
-  stored: string | null;
+  footage: Claim;
   plan: AutoCutPlan;
   duration: number;
 }
@@ -37,7 +36,7 @@ export class Recorder {
 
   private readonly output: Output;
   private readonly sources: (MediaStreamVideoTrackSource | MediaStreamAudioTrackSource)[];
-  private readonly finishFile: () => Promise<{ file: Blob; stored: string | null }>;
+  private readonly finishFile: () => Promise<{ file: Blob; footage: Claim }>;
   private readonly discardFile: () => Promise<unknown>;
   private readonly looker: Looker | null;
   /** When the page came back into view, in file time. Only set for a surface the page is not part of. */
@@ -112,8 +111,8 @@ export class Recorder {
       output, sources, looker,
       tabOrWindow: watch && (displaySurface === 'browser' || displaySurface === 'window'),
       finishFile: async () => stored
-        ? { file: (await stored.read()).slice(0, undefined, type), stored: stored.name }
-        : { file: new Blob([memory!.buffer!], { type }), stored: null },
+        ? { file: (await stored.read()).slice(0, undefined, type), footage: stored }
+        : { file: new Blob([memory!.buffer!], { type }), footage: await claim() },
       discardFile: async () => stored?.discard(),
     });
     await output.start();
@@ -149,9 +148,8 @@ export class Recorder {
       throw new Error('Nothing was recorded');
     }
     await this.output.finalize();
-    const { file, stored } = await this.finishFile();
     const duration = this.length;
-    return { file, stored, duration, plan: this.plan(duration) };
+    return { ...(await this.finishFile()), duration, plan: this.plan(duration) };
   }
 
   private plan(duration: number): AutoCutPlan {
