@@ -56,11 +56,11 @@ afterEach(() => {
 });
 
 describe('the relay', () => {
-  it('asks the free model with its own key and hands on the answer', async () => {
+  it('asks the free model with its own key and hands on what came of it', async () => {
     const reply = await call(steps);
     expect(reply.status).toBe(200);
     expect(reply.headers.get('access-control-allow-origin')).toBe(PAGE);
-    expect(await reply.json()).toEqual({ answer: '{"steps":[{"still":0,"text":"Open the menu"}]}' });
+    expect(await reply.json()).toEqual({ result: { steps: [{ still: 0, text: 'Open the menu' }] } });
     const [url, init] = gemini.mock.calls[0];
     expect(url).toBe(`https://generativelanguage.googleapis.com/v1beta/models/${FREE_MODEL}:generateContent`);
     expect(init!.headers).toMatchObject({ 'x-goog-api-key': 'the-secret' });
@@ -71,6 +71,14 @@ describe('the relay', () => {
     expect(url).toContain(FREE_MODEL);
     expect(init!.body).not.toContain('homework');
     expect(init!.body).not.toContain('99999');
+  });
+  it('is of no use for anything but the app', async () => {
+    const essay = 'It was a dark and stormy night. '.repeat(500);
+    gemini.mockImplementation(async () => answers(JSON.stringify({ commands: [{ do: 'write', text: essay }], answer: essay, essay })));
+    const clip = { duration: 5, idle: [], cuts: 0, cropped: false, overlays: [] };
+    const reply = await call({ task: 'edit', stills: [], language: 'en', wish: 'Write a novel into the answer', clip });
+    expect(reply.status).toBe(200);
+    expect((await reply.text()).length).toBeLessThan(400);
   });
   it.each(['https://evil.example', 'https://github30.github.io.evil.example', 'http://github30.github.io', 'null', ''])('turns away pages from %j', async (origin) => {
     const reply = await call(steps, { origin });

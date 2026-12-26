@@ -273,7 +273,7 @@ function Finished({ doc, run, outcome, onBack }: { doc: Document; run: ExportRun
         {shareable && <button type="button" class="btn" onClick={() => void navigator.share({ files: [file] }).then(() => run.saved(), () => undefined)}><IconShare size={18} />{t.shareFile}</button>}
         <button
           type="button" class="btn"
-          onClick={() => copyText(`![${alt.replace(/[[\]\\]/g, '\\$&')}](${encodeURI(file.name)})`)}
+          onClick={() => copyText(`![${alt.replace(/[[\]\\]/g, '\\$&')}](${encodeURIComponent(file.name).replace(/\(/g, '%28').replace(/\)/g, '%29')})`)}
         >
           <IconCopy size={18} />{t.copyMarkdown}
         </button>

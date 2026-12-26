@@ -3,9 +3,10 @@ import { checkRequest, FREE_MODEL, FREE_TASKS, geminiBody, LIMITS, readAnswer, r
 /**
  * The free mode of KurokoRec: a relay to Gemini that holds the key, so nobody has to bring one.
  *
- * It only answers the app's own pages and only the app's own requests. Prompts are written here, answers are checked
- * here, and pictures are passed on without being stored or logged. It runs on an unpaid key, so Google's terms for those
- * apply: nothing that is meant to find private data, and nobody in the EEA, Switzerland or the United Kingdom.
+ * It only answers the app's own pages and only the app's own requests. Prompts are written here, and pictures are passed
+ * on without being stored or logged. What goes back is not the answer itself but what the app can use of it, or this
+ * would be a way to have Gemini do anything. It runs on an unpaid key, so Google's terms for those apply: nothing that is
+ * meant to find private data, and nobody in the EEA, Switzerland or the United Kingdom.
  */
 
 /** The little of Cloudflare's types that is used here. */
@@ -137,7 +138,8 @@ export default {
       }
       const answer = replyText(await reply.json());
       if (answer === null) return say(422, { problem: 'refused' });
-      return readAnswer(wanted, answer) ? say(200, { answer }) : say(502, { problem: 'broken' });
+      const result = readAnswer(wanted, answer);
+      return result ? say(200, { result }) : say(502, { problem: 'broken' });
     } catch (error) {
       console.warn(error instanceof Error ? error.name : 'Unknown problem');
       return say(504, { problem: 'busy' });

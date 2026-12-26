@@ -244,7 +244,8 @@ async function fasten(tied: readonly Tied[], footage: Footage, group: string) {
       pieces[number - t.cover.first] = joinFound(parts.map((part) => part[k]));
       // Whoever has moved or removed it in the meantime knows better.
       const now = project.peek().overlays.find((o) => o.id === t.id);
-      if (!now || !inPlace(now, latest.get(t)!)) continue;
+      const expected = latest.get(t);
+      if (!now || !expected || !inPlace(now, expected)) continue;
       const next = { ...now, ...t.shape(placeCover(t.cover, t.places, footage, duration, pieces)) };
       latest.set(t, next);
       updates.set(t.id, next);

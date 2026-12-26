@@ -1,5 +1,5 @@
 import type { Page, Route } from '@playwright/test';
-import type { AiRequest } from '../../shared/ai-tasks.ts';
+import { readAnswer, type AiRequest } from '../../shared/ai-tasks.ts';
 import { download, expect, look, makeFile, near, openClip, resultLength, test, tool, withoutDialogs } from './app.ts';
 
 const RELAY = 'https://kurokorec-ai.6j.workers.dev/**';
@@ -7,7 +7,7 @@ const GEMINI = 'https://generativelanguage.googleapis.com/**';
 const KEY = 'a-key-that-only-exists-in-this-test';
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
 
-type Reply = { status?: number; body: unknown };
+type Reply = { status: number; body: unknown } | { says: unknown };
 /** Answers in place of the relay, and writes down what was asked. */
 async function relay(page: Page, answer: (request: AiRequest, count: number) => Reply | 'offline') {
   const asked: AiRequest[] = [];
@@ -17,11 +17,12 @@ async function relay(page: Page, answer: (request: AiRequest, count: number) => 
     asked.push(request);
     const reply = answer(request, asked.length);
     if (reply === 'offline') return route.abort('internetdisconnected');
-    return route.fulfill({ status: reply.status ?? 200, headers: CORS, json: reply.body });
+    if ('says' in reply) return route.fulfill({ headers: CORS, json: { result: readAnswer(request, JSON.stringify(reply.says)) } });
+    return route.fulfill({ status: reply.status, headers: CORS, json: reply.body });
   });
   return asked;
 }
-const says = (answer: unknown): Reply => ({ body: { answer: JSON.stringify(answer) } });
+const says = (answer: unknown): Reply => ({ says: answer });
 const wish = async (page: Page, words: string) => {
   await tool(page, 'AI');
   await page.getByLabel('What should be different?').fill(words);
@@ -98,7 +99,7 @@ test.describe('when something goes wrong', () => {
   test.use({ allowed: [/Failed to load resource/] });
   test('it says what, and can be tried again', async ({ page }) => {
     const replies: (Reply | 'offline')[] = [
-      { status: 429, body: { problem: 'busy' } }, 'offline', { body: { answer: 'no JSON at all' } }, { status: 403, body: { problem: 'region' } }, says({ commands: [], answer: 'There is no blue button.' }),
+      { status: 429, body: { problem: 'busy' } }, 'offline', { status: 502, body: { problem: 'broken' } }, { status: 403, body: { problem: 'region' } }, says({ commands: [], answer: 'There is no blue button.' }),
     ];
     const asked = await relay(page, (_, count) => replies[count - 1]);
     await openClip(page);

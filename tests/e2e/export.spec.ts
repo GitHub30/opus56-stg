@@ -243,6 +243,16 @@ test.describe('saving', () => {
     });
   });
 
+  test('the Markdown points to the file, whatever its name is', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator.clipboard, 'writeText', { value: async (text: string) => void (document.documentElement.dataset.copied = text) });
+    });
+    await openClip(page);
+    await makeFile(page, { format: 'GIF', name: 'Issue #12 [new] (1' });
+    await page.getByRole('button', { name: 'Copy Markdown' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-copied', '![Issue #12 \\[new\\] (1](Issue%20%2312%20%5Bnew%5D%20%281.gif)');
+  });
+
   test('asks for a place with the file dialog', async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(window, 'showSaveFilePicker', { value: async (options: { suggestedName: string }) => (await navigator.storage.getDirectory()).getFileHandle(options.suggestedName, { create: true }) });

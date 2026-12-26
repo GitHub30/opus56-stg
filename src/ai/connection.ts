@@ -117,10 +117,11 @@ async function askGemini(request: AiRequest, { key, model }: OwnKey, signal: Abo
   }
 }
 
-async function askRelay(request: AiRequest, signal: AbortSignal): Promise<string> {
+/** The relay checks the answer with `readAnswer` and sends what is left of it. */
+async function askRelay<T extends AiRequest>(request: T, signal: AbortSignal): Promise<AiResults[T['task']]> {
   const { ok, reply } = await send(RELAY, { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) });
-  const { answer, problem } = (reply ?? {}) as { answer?: unknown; problem?: unknown };
-  if (ok && typeof answer === 'string') return answer;
+  const { result, problem } = (reply ?? {}) as { result?: AiResults[T['task']]; problem?: unknown };
+  if (ok && result) return result;
   throw new AiError(PROBLEMS.includes(problem as AiProblem) ? (problem as AiProblem) : 'broken');
 }
 
@@ -135,9 +136,10 @@ export async function ask<T extends AiRequest>(request: T, signal: AbortSignal):
   signal.addEventListener('abort', stop);
   const timer = setTimeout(stop, PATIENCE);
   try {
-    const answer = readAnswer(request, await (own ? askGemini(request, own, limit.signal) : askRelay(request, limit.signal)));
-    if (!answer) throw new AiError('broken');
-    return answer;
+    if (!own) return await askRelay(request, limit.signal);
+    const result = readAnswer(request, await askGemini(request, own, limit.signal));
+    if (!result) throw new AiError('broken');
+    return result;
   } catch (error) {
     if (error instanceof AiError || signal.aborted) throw error;
     // The time is up.
