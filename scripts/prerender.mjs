@@ -116,7 +116,7 @@ const listed = async (dir) =>
   (await Promise.all((await readdir(dir, { withFileTypes: true })).map((entry) => (entry.isDirectory() ? listed(join(dir, entry.name)) : join(dir, entry.name))))).flat();
 const offline = (await listed(dist))
   .map((file) => relative(dist, file))
-  .filter((file) => !/^(og|screens)\/|^(sw\.js|404\.html|robots\.txt|sitemap\.xml|llms.*|licenses\.txt|\.nojekyll)$/.test(file))
+  .filter((file) => !/^(og|screens|article)\/|^(sw\.js|404\.html|robots\.txt|sitemap\.xml|llms.*|licenses\.txt|\.nojekyll)$/.test(file))
   .map((file) => file.replace(/(^|\/)index\.html$/, '$1'))
   .sort();
 const digest = createHash('sha256');
