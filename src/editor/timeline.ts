@@ -105,6 +105,9 @@ export const segmentAt = (segments: Segments, t: number): number => {
 export const outputDuration = (segments: Segments): number =>
   segments.reduce((sum, s) => sum + (s.cut ? 0 : (s.end - s.start) / s.speed), 0);
 
+/** The piece at `t`. Where something is cut, that is the piece after it, or the last one there is. */
+export const keptAt = (segments: Segments, t: number): Segment => segments.find((s) => !s.cut && s.end > t) ?? kept(segments).at(-1)!;
+
 /** Output time at source time `t`. Inside a cut, that is the moment the cut is jumped over. */
 export function toOutput(segments: Segments, t: number): number {
   let out = 0;

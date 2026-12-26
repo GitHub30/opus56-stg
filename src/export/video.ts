@@ -7,7 +7,7 @@ import { kept, outputDuration } from '../editor/timeline.ts';
 import { segmentSound } from '../media/sound.ts';
 import type { MediaFile } from '../media/source.ts';
 import { drawFrames, type Size } from './frames.ts';
-import { Outlook, type Rhythm } from './search.ts';
+import { Outlook, type Rhythm } from './outlook.ts';
 import { ExportError } from './types.ts';
 
 export interface VideoPlan {
@@ -26,6 +26,9 @@ const FINEST = 12;
 export const QUANTIZER_STEP = 1 / (COARSEST - FINEST);
 /** A fifth of the bits a clip needs at two fifths of the quality: about where a smaller picture begins to look better. */
 export const BITRATE_SLOPE = 2.8;
+
+/** Encoders may use more than their bitrate for a while, but not all of the time. */
+const OVERSHOOT = 1.3;
 
 /** Seconds from one whole picture to the next. They cost a lot, and players only need them to jump to a place quickly. */
 const KEY_FRAMES = 10;
@@ -81,16 +84,28 @@ export class VideoEncoding {
   /** Bits per second that the clip was seen to need for a flawless picture of some size and speed. */
   private need: { bitrate: number; pixels: number; fps: number } | null = null;
 
-  constructor(private readonly media: MediaFile, private readonly project: Project, private readonly plan: VideoPlan) {}
+  /** `guess` tells where the clip is busy, as far as that is known beforehand. */
+  constructor(private readonly media: MediaFile, private readonly project: Project, private readonly plan: VideoPlan, private readonly guess: Rhythm | null) {}
+
+  /** Bits per second that make a flawless picture. */
+  private flawless({ width, height }: Size, fps: number): number {
+    const pixels = width * height;
+    const most = pixels * fps * (DENSITY[this.plan.video] ?? 0.3);
+    // Told to save half of what a clip would never have used, an encoder saves nothing.
+    return this.need ? Math.min(most, this.need.bitrate * (pixels / this.need.pixels) ** 0.85 * (fps / this.need.fps) ** 0.75 * 1.1) : most;
+  }
 
   /** What to tell the encoder for a quality between 0 and 1. */
   private control(size: Size, fps: number, quality: number, exact: boolean): Control {
     if (exact) return { quantizer: Math.round(COARSEST + (FINEST - COARSEST) * quality) };
-    const pixels = size.width * size.height;
-    let flawless = pixels * fps * (DENSITY[this.plan.video] ?? 0.3);
-    // Told to save half of what a clip would never have used, an encoder saves nothing.
-    if (this.need) flawless = Math.min(flawless, this.need.bitrate * (pixels / this.need.pixels) ** 0.85 * (fps / this.need.fps) ** 0.75 * 1.1);
-    return { bitrate: Math.max(8000, Math.round(flawless * Math.exp(BITRATE_SLOPE * (quality - 1)))) };
+    return { bitrate: Math.max(8000, Math.round(this.flawless(size, fps) * Math.exp(BITRATE_SLOPE * (quality - 1)))) };
+  }
+
+  /** The quality to begin with if so many bytes may be used: once the needs of the clip are known, that is close to the end. */
+  firstQuality(size: Size, fps: number, bytes: number): number {
+    if (!this.need) return 1;
+    const quality = 1 + Math.log((bytes * 8) / outputDuration(this.project.segments) / this.flawless(size, fps)) / BITRATE_SLOPE;
+    return Math.min(1, Math.max(0.45, quality));
   }
 
   /**
@@ -102,7 +117,9 @@ export class VideoEncoding {
     const how = this.control(size, fps, quality, exact);
     const kind = exact ? 'quantizer' : 'bitrate';
     const length = outputDuration(project.segments);
-    const outlook = new Outlook(limit, this.rhythms[kind]);
+    // Told a bitrate, these encoders use quiet moments to improve the picture. H.264 encoders hardly do.
+    const guess = this.guess && (exact || plan.video === 'avc' ? this.guess : (done: number) => (this.guess!(done) + done) / 2);
+    const outlook = new Outlook({ limit, rhythm: this.rhythms[kind], guess, pace: 'bitrate' in how ? ((how.bitrate * length) / 8) * OVERSHOOT : undefined });
     let bytes = 0;
 
     const mp4 = plan.container === 'mp4';
@@ -121,8 +138,12 @@ export class VideoEncoding {
 
     /** Compares what the encoder used with what it was allowed. */
     const judge = (bytes: number) => {
-      if (!('bitrate' in how)) return { perfect: false, least: false };
       const used = (bytes * 8) / length;
+      if (!('bitrate' in how)) {
+        // Good enough to be taken for flawless.
+        if (quality > 0.6) this.need ??= { bitrate: used, pixels: size.width * size.height, fps };
+        return { perfect: false, least: false };
+      }
       const perfect = used < how.bitrate * 0.5;
       // Only the first time: some encoders always use less than they may, which must not be taken for modesty again and again.
       if (perfect) this.need ??= { bitrate: used, pixels: size.width * size.height, fps };
@@ -162,7 +183,7 @@ export class VideoEncoding {
       if (cancelled() || !whole) {
         await output.cancel();
         if (cancelled()) return null;
-        const again = () => outlook.total(this.rhythms[kind]);
+        const again = () => outlook.total(this.rhythms[kind] ?? guess);
         const bytes = Math.max(limit * 1.03, again());
         return { file: null, bytes, again, frames, ...judge(bytes) };
       }

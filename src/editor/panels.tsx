@@ -18,8 +18,8 @@ import {
   cropPixels, cropToRatio, flipProject, HIDE_KINDS, isHiding, MARK_KINDS, placeAt, RATIOS, turnedSize, turnProject, type HideKind, type MarkKind, type Overlay,
   type Ratio,
 } from './project.ts';
-import { chosen, chosenOverlay, cropRatio, edit, hideKind, keptCount, length, markKind, project, range, target } from './store.ts';
-import { kept, restoreReason, setSpeed, sourceDuration, type CutReason } from './timeline.ts';
+import { chosen, chosenOverlay, cropRatio, edit, hideKind, keptCount, length, markKind, project, range } from './store.ts';
+import { kept, keptAt, restoreReason, setSpeed, sourceDuration, type CutReason } from './timeline.ts';
 
 interface PanelProps {
   player: Player;
@@ -340,8 +340,7 @@ export function SpeedPanel({ player }: PanelProps) {
   const ranges = idle.value;
   const left = ranges ? untouched(segments, ranges) : 0;
   const applied = segments.some((s) => s.cut && s.why === 'idle');
-  // Follows the playhead, but only as far as the part it is in.
-  const part = target(player.time.value);
+  const part = range.value ?? keptAt(segments, player.time.value);
   const inside = segments.filter((s) => !s.cut && s.start < part.end - 1e-6 && s.end > part.start + 1e-6);
   const speed = inside.length > 0 && inside.every((s) => s.speed === inside[0].speed) ? inside[0].speed : null;
   return (

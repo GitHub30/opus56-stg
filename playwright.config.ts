@@ -1,0 +1,25 @@
+import { existsSync } from 'node:fs';
+import { chromium, defineConfig } from '@playwright/test';
+
+const PORT = 4190;
+/** Where images with a ready-made browser keep it. Otherwise Playwright's own download is used. */
+const READY = '/opt/pw-browsers/chromium';
+
+export default defineConfig({
+  testDir: 'tests/e2e',
+  fullyParallel: true,
+  workers: 4,
+  retries: process.env.CI ? 1 : 0,
+  timeout: 40_000,
+  expect: { timeout: 8_000 },
+  reporter: process.env.CI ? [['github'], ['list']] : 'list',
+  use: {
+    baseURL: `http://localhost:${PORT}/opus56-stg/`,
+    locale: 'en-US',
+    viewport: { width: 1280, height: 800 },
+    // Only the tests that are about it use the service worker. Requests it answers cannot be watched or changed.
+    serviceWorkers: 'block',
+    launchOptions: { executablePath: !existsSync(chromium.executablePath()) && existsSync(READY) ? READY : undefined },
+  },
+  webServer: { command: 'node scripts/serve.mjs', env: { PORT: String(PORT) }, port: PORT, reuseExistingServer: !process.env.CI },
+});

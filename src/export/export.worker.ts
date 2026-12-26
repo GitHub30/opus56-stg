@@ -5,6 +5,7 @@ import { AnimationEncoder, type AnimationFormat } from './animation.ts';
 import { Drawers } from './drawers.ts';
 import { resultSize, type Size } from './frames.ts';
 import { isVideo } from './limits.ts';
+import { guessRhythm, type Rhythm } from './outlook.ts';
 import { PictureReel } from './reel.ts';
 import { search, type Trial, type Weighed } from './search.ts';
 import { BITRATE_SLOPE, overhead, planVideo, QUANTIZER_STEP, VideoEncoding } from './video.ts';
@@ -31,6 +32,12 @@ function gifScale(size: Size, duration: number, fps: number, pixels: number): nu
   return Math.min(1, Math.sqrt(pixels / (size.width * size.height * Math.max(1, Math.round(duration * fps)))));
 }
 
+/** Only a file that has to fit needs a forecast. */
+async function foresee({ settings, project }: Job, media: MediaFile): Promise<Rhythm | null> {
+  const efforts = settings.limit === null ? null : await media.efforts();
+  return efforts && guessRhythm(efforts, project.segments);
+}
+
 interface Made {
   file: Blob;
   attempt: Attempt;
@@ -46,8 +53,8 @@ async function exportAnimation(job: Job, media: MediaFile, format: AnimationForm
     fps = Math.min(fps, (settings.gif.frames - 1) / duration);
     width *= gifScale(resultSize(project, media, width, 1, false), duration, fps, settings.gif.pixels * 0.99);
   }
-  const [engine, entries] = await Promise.all([loadEngine(), media.entries()]);
-  const encoder = new AnimationEncoder(engine, format, job.workers);
+  const [engine, entries, guess] = await Promise.all([loadEngine(), media.entries(), foresee(job, media)]);
+  const encoder = new AnimationEncoder(engine, format, job.workers, guess);
   const drawers = new Drawers(job.files, project, engine.module, entries ? job.drawers : 1, job.drawing);
   let reel: PictureReel | null = null;
 
@@ -107,7 +114,7 @@ async function exportVideo(job: Job, media: MediaFile, container: 'mp4' | 'webm'
   const room = settings.limit === null ? Infinity : settings.limit - overhead(plan, project, fps);
   if (room < 4000) throw new ExportError('too-big');
 
-  const encoding = new VideoEncoding(media, project, plan);
+  const encoding = new VideoEncoding(media, project, plan, await foresee(job, media));
   let number = 0;
   const weigh = async (trial: Trial, exact: boolean): Promise<Weighed<Made>> => {
     const size = sizeOf(trial.scale);
@@ -130,7 +137,7 @@ async function exportVideo(job: Job, media: MediaFile, container: 'mp4' | 'webm'
     };
     // Ordinary recordings fit like this, and are sharp from the first frame on. Restless ones do better with a bitrate.
     const found = (plan.exact && (await search<Made>({ ...common, whole: true, firstQuality: EXACT_QUALITY, step: QUANTIZER_STEP, weigh: (trial) => weigh(trial, true) })))
-      || (await search<Made>({ ...common, firstQuality: 1, slope: BITRATE_SLOPE, weigh: (trial) => weigh(trial, false) }));
+      || (await search<Made>({ ...common, firstQuality: encoding.firstQuality(sizeOf(common.firstScale), fps, room), slope: BITRATE_SLOPE, weigh: (trial) => weigh(trial, false) }));
     if (!found) throw new ExportError('too-big');
     result = found.made;
   }

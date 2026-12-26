@@ -12,6 +12,11 @@ export interface Frame {
   close(): void;
 }
 
+export interface Effort {
+  readonly time: number;
+  readonly bytes: number;
+}
+
 /** Anything that can be edited: a video, an animated image, or a set of pictures. Works on the page and in workers. */
 export interface MediaFile {
   readonly width: number;
@@ -27,6 +32,8 @@ export interface MediaFile {
   frameAt(time: number): Promise<Frame | null>;
   /** Moments from which frames can be decoded without the ones before. Null where several decoders would not help. */
   entries(): Promise<readonly number[] | null>;
+  /** How many bytes the file itself spends on each change of the picture. Null if it does not say. */
+  efforts(): Promise<readonly Effort[] | null>;
   dispose(): void;
 }
 
@@ -114,6 +121,15 @@ class VideoFile implements MediaFile {
     return times;
   }
 
+  async efforts(): Promise<readonly Effort[]> {
+    const found: (Effort & { key: boolean })[] = [];
+    for await (const packet of new EncodedPacketSink(this.track).packets(undefined, undefined, { metadataOnly: true }))
+      found.push({ time: packet.timestamp - this.offset, bytes: packet.byteLength, key: packet.type === 'key' });
+    // Whole pictures come at regular intervals and tell nothing about what is going on. The frames around them do.
+    const around = (i: number) => (found[i] && !found[i].key ? found[i].bytes : 0);
+    return found.map(({ time, bytes, key }, i) => ({ time, bytes: key ? Math.min(bytes, (around(i - 1) + around(i + 1)) / 2) : bytes })).sort((a, b) => a.time - b.time);
+  }
+
   dispose() {
     this.input.dispose();
   }
@@ -158,6 +174,10 @@ abstract class PictureSource implements MediaFile {
   }
 
   async entries() {
+    return null;
+  }
+
+  async efforts() {
     return null;
   }
 }

@@ -6,7 +6,7 @@ import type { PictureReel } from './reel.ts';
 import { GifWriter } from './gif/writer.ts';
 import { ApngWriter } from './png.ts';
 import { Pool } from './pool.ts';
-import { Outlook, type Rhythm } from './search.ts';
+import { Outlook, type Rhythm } from './outlook.ts';
 import { WebpWriter } from './webp.ts';
 
 export type AnimationFormat = 'gif' | 'webp' | 'apng';
@@ -29,9 +29,8 @@ interface Recipe {
   longest: number;
   /** Differences up to this are left as they were. */
   tolerance: number;
-  /** Frames have to start at even positions. */
-  even: boolean;
-  job(delta: Delta): FrameJob;
+  /** Makes the task for a worker, and tells where the frame goes. */
+  job(delta: Delta): { job: FrameJob; delta: Delta };
   open(size: Size, first: Screen, tell: (message: FrameTold) => void): {
     readonly size: number;
     add(area: Area, ticks: number, result: FrameResult): void;
@@ -45,8 +44,8 @@ function recipe(engine: Engine, format: AnimationFormat, quality: number): Recip
   if (format === 'gif') {
     const { tolerance, ...settings } = rung(quality);
     return {
-      ticks: 100, longest: 65535, tolerance, even: false,
-      job: (delta) => ({ kind: 'gif', delta, settings }),
+      ticks: 100, longest: 65535, tolerance,
+      job: (delta) => ({ delta, job: { kind: 'gif', delta, settings } }),
       open({ width, height }, first, tell) {
         const palette = engine.palette(first, Math.min(SHARED_COLORS, settings.colors));
         tell({ palette });
@@ -65,10 +64,12 @@ function recipe(engine: Engine, format: AnimationFormat, quality: number): Recip
   // Both take a compressed picture and a length in milliseconds.
   const webp = format === 'webp';
   return {
-    ticks: 1000, longest: webp ? 0xffffff : 65535, tolerance: 1.5 + (1 - quality) * 9, even: webp,
-    job: (delta) => webp
-      ? { kind: 'webp', delta, quality: 0.2 + quality * 0.75 }
-      : { kind: 'apng', delta, step: Math.max(1, Math.round((1 - quality) ** 1.3 * 40)) },
+    ticks: 1000, longest: webp ? 0xffffff : 65535, tolerance: 1.5 + (1 - quality) * 9,
+    job(delta) {
+      if (!webp) return { delta, job: { kind: 'apng', delta, step: Math.max(1, Math.round((1 - quality) ** 1.3 * 40)) } };
+      const even = alignEven(delta);
+      return { delta: even, job: { kind: 'webp', delta: even, quality: 0.2 + quality * 0.75, padded: even !== delta } };
+    },
     open({ width, height }) {
       const writer = webp ? new WebpWriter(width, height) : new ApngWriter(width, height);
       let last: { area: Area; result: Extract<FrameResult, { data: unknown }> } | null = null;
@@ -91,7 +92,7 @@ function recipe(engine: Engine, format: AnimationFormat, quality: number): Recip
   };
 }
 
-/** Grows a change so that it starts at even positions. Added pixels are marked as unchanged. */
+/** WebP frames have to start at even positions. Pixels that are added for this are transparent and marked as unchanged. */
 function alignEven(delta: Delta): Delta {
   const left = delta.x & 1;
   const top = delta.y & 1;
@@ -114,20 +115,21 @@ export class AnimationEncoder {
   private readonly pool: Pool<FrameJob, FrameResult>;
   private rhythm: Rhythm | null = null;
 
-  constructor(private readonly engine: Engine, private readonly format: AnimationFormat, workers: number) {
+  /** `guess` tells where the clip is busy, as far as that is known beforehand. */
+  constructor(private readonly engine: Engine, private readonly format: AnimationFormat, workers: number, private readonly guess: Rhythm | null) {
     this.pool = new Pool(() => new Worker(new URL('./frame.worker.ts', import.meta.url), { type: 'module' }), workers);
     this.pool.tell({ kernel: engine.module } satisfies FrameTold);
   }
 
   async encode(reel: PictureReel, quality: number, limit: number, progress: (done: number) => void, cancelled: () => boolean): Promise<AnimationOutcome> {
     const { width, height } = reel.size;
-    const { ticks, longest, tolerance, even, job, open } = recipe(this.engine, this.format, quality);
+    const { ticks, longest, tolerance, job, open } = recipe(this.engine, this.format, quality);
     /** What someone who watches the file sees. */
     const shown = this.engine.screen(width, height, tolerance);
     let writer!: ReturnType<Recipe['open']>;
     let writing: Promise<unknown> = Promise.resolve();
     let failure: { error: unknown } | null = null;
-    const outlook = new Outlook(limit, this.rhythm);
+    const outlook = new Outlook({ limit, rhythm: this.rhythm, guess: this.guess });
     let frames = 0;
 
     // Lengths are whole ticks. Rounding when each frame starts, not how long it lasts, keeps the total right.
@@ -137,12 +139,13 @@ export class AnimationEncoder {
     const flush = async () => {
       if (!pending) return;
       const until = Math.min(1, clock / reel.duration);
-      const { delta, from } = pending;
-      const { x, y, width, height, colors, mask } = delta;
+      const { from } = pending;
+      const task = job(pending.delta);
+      const { x, y, width, height, colors, mask } = task.delta;
       // Browsers slow down GIF frames that are shorter than two hundredths of a second.
       let length = Math.max(ticks === 100 ? 2 : 1, Math.round(clock * ticks) - from);
       await this.pool.room();
-      const encoded = this.pool.run(job(delta), mask ? [colors.buffer, mask.buffer] : [colors.buffer]);
+      const encoded = this.pool.run(task.job, mask ? [colors.buffer, mask.buffer] : [colors.buffer]);
       writing = Promise.all([encoded, writing]).then(([result]) => {
         writer.add({ x, y, width, height }, Math.min(longest, length), result);
         for (length -= longest; length > 0; length -= longest) writer.hold(Math.min(longest, length));
@@ -158,7 +161,7 @@ export class AnimationEncoder {
       const delta = area && shown.follow(screen, area);
       if (delta) {
         await flush();
-        pending = { delta: even ? alignEven(delta) : delta, from: Math.round(clock * ticks) };
+        pending = { delta, from: Math.round(clock * ticks) };
       }
       clock += duration;
       progress(((index + 1) / count) * 0.98);
@@ -171,7 +174,7 @@ export class AnimationEncoder {
     if (failure) throw (failure as { error: unknown }).error;
     if (cancelled()) return { file: null, bytes: Infinity, frames };
     if (!whole) {
-      const again = () => outlook.total(this.rhythm);
+      const again = () => outlook.total(this.rhythm ?? this.guess);
       return { file: null, bytes: Math.max(limit * 1.03, again()), again, frames };
     }
     this.rhythm = outlook.learn();

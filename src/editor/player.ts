@@ -86,7 +86,10 @@ export class Player {
     while (this.wanted !== null && !this.closed) {
       const time = this.wanted;
       this.wanted = null;
-      const frame = await this.media.frameAt(time).catch((error: unknown) => void console.warn(error));
+      const frame = await this.media.frameAt(time).catch((error: unknown) => {
+        // The file is closed together with the player, whatever is still being read from it.
+        if (!this.closed) console.warn(error);
+      });
       if (!frame) continue;
       if (this.closed || this.playing.peek()) frame.close();
       else this.show(frame, this.wanted ?? time);
@@ -136,7 +139,7 @@ export class Player {
     this.playing.value = true;
 
     const from = toOutput(segments, start);
-    const audio = this.sound && !this.muted.peek() ? await this.sound.start(segments, start) : null;
+    const audio = this.sound && !this.muted.peek() ? await this.sound.start(segments, start).catch((error: unknown) => (console.warn(error), null)) : null;
     if (run !== this.run) return;
     let origin = performance.now();
     // With sound the audio clock leads: ears notice gaps, eyes forgive a late frame.
@@ -165,7 +168,7 @@ export class Player {
       }
       while (!stopped() && elapsed() < total - from) await new Promise(requestAnimationFrame);
     } catch (error) {
-      console.warn(error);
+      if (!stopped()) console.warn(error);
     }
     if (!stopped()) this.pause();
   }
