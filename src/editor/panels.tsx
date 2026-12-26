@@ -257,7 +257,7 @@ function TimeRange({ overlay, player, media }: PanelProps & { overlay: Overlay }
     const here = player.time.peek();
     return Math.min(here, isHiding(overlay.kind) && here - player.since < JUST_NOW ? player.since : here);
   };
-  const until = () => Math.max(player.time.peek(), player.since + least);
+  const until = () => Math.min(media.duration, Math.max(player.time.peek(), player.since + least));
   return (
     <Section title={t.when.title}>
       <p>{whole ? t.when.whole : `${clock(overlay.start)} – ${clock(overlay.end)}`}</p>

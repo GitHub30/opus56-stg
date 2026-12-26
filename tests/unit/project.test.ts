@@ -73,6 +73,14 @@ describe('project', () => {
         }
   });
 
+  it('never puts two captions on top of each other that follow each other', () => {
+    const captions = [0, 1, 2].map((i) => overlay({ id: String(i), kind: 'text', start: i * 1.017, end: (i + 1) * 1.017 }));
+    const now = { ...newProject(3), overlays: captions };
+    for (const rate of [10, 25, 30])
+      for (const { time, source } of outputFrames(wholeSource(3), 30, rate))
+        expect(overlaysOn(now, Math.floor(source * rate) / rate, time, rate), `${rate} fps at ${time}`).toEqual([captions[Math.floor(time / 1.017)]]);
+  });
+
   it('comes and goes in time while nothing moves', () => {
     const now = { ...newProject(60), overlays: [overlay({ start: 20.01, end: 30.02 })] };
     // One picture stays from the tenth second to the end.

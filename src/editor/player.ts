@@ -39,9 +39,9 @@ export class Player {
     });
   }
 
-  /** When the picture that is on screen now came up, in source seconds. */
+  /** When the picture at the playhead came up, in source seconds. On the way back, the one on screen may still be a later one. */
   get since(): number {
-    return this.frame?.time ?? this.time.peek();
+    return Math.min(this.time.peek(), this.frame?.time ?? Infinity);
   }
 
   attach(canvas: HTMLCanvasElement | null) {

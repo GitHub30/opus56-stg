@@ -156,8 +156,8 @@ export const isShown = (overlay: Overlay, time: number) => time >= overlay.start
 const HAIR = 1e-3;
 
 /**
- * What lies on a picture that began at `begun`, when it is looked at at `time`. Whatever comes or goes halfway through a
- * picture is there for all of it: the player and an export look at the same one at different moments, and what is hidden
+ * What lies on a picture that began at `begun`, when it is looked at at `time`. A cover that comes or goes halfway through
+ * a picture is there for all of it: the player and an export look at the same one at different moments, and what is hidden
  * at one of them must not show at the other.
  *
  * @param rate pictures per second where something moves. Where nothing does, one may stay for minutes, and only its first
@@ -165,8 +165,9 @@ const HAIR = 1e-3;
  */
 export function overlaysOn({ overlays }: Project, begun: number, time: number, rate: number): Overlay[] {
   const until = begun + 1 / rate;
-  if (time >= until) return overlays.filter((overlay) => isShown(overlay, time));
-  return overlays.filter(({ start, end }) => start < until - HAIR && end > begun + HAIR);
+  // Captions follow each other without a gap, and must not lie on top of each other.
+  return overlays.filter((overlay) =>
+    time < until && isHiding(overlay.kind) ? overlay.start < until - HAIR && overlay.end > begun + HAIR : isShown(overlay, time));
 }
 
 /** Whether two versions of an overlay cover the same thing at the same time. */

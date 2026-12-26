@@ -341,6 +341,22 @@ test('hiding begins with the picture on which one notices what has to be hidden'
   await from(0.8, '0:00.8 – 0:04.0');
 });
 
+test('a cover ends where the playhead is, also while its picture is still being looked for', async ({ page }) => {
+  await openClip(page);
+  await tool(page, 'Hide');
+  await dragPicture(page, [0.6, 0.1], [0.9, 0.4]);
+  await goTo(page, 0.75);
+  // The white bar has arrived where it is at three seconds.
+  await expect.poll(async () => near((await preview(page, [[(75 * 3 + 4) / 320, 0.9]]))[0], '255,255,255', 40)).toBe(true);
+  const until = await page.getByRole('button', { name: 'Up to here' }).elementHandle();
+  await page.evaluate((button) => {
+    // A second back, and at once, before anything can have been decoded.
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', shiftKey: true, bubbles: true }));
+    (button as HTMLElement).click();
+  }, until);
+  await expect(page.getByRole('paragraph').filter({ hasText: ' – 0:0' })).toHaveText('0:00.0 – 0:02.0');
+});
+
 test('a cover follows what is under it', async ({ page }) => {
   await openClip(page, 'orders.mp4');
   await tool(page, 'Hide');
