@@ -15,6 +15,8 @@ export interface Segment {
   readonly cut: boolean;
   readonly why?: CutReason;
   readonly speed: number;
+  /** The person split here, so this segment is not joined with the one before it, however alike they are. */
+  readonly split?: true;
 }
 
 export type Segments = readonly Segment[];
@@ -30,15 +32,16 @@ export const sourceDuration = (segments: Segments) => segments[segments.length -
 
 const same = (a: Segment, b: Segment) => a.cut === b.cut && a.speed === b.speed && a.why === b.why;
 
-/** Splits the segment that contains `t`. Splits are kept: the person may want to act on one half next. */
-export function splitAt(segments: Segments, t: number): Segments {
+/** Splits the segment that contains `t`. A split made `byHand` stays, other boundaries go once both sides are alike. */
+export function splitAt(segments: Segments, t: number, byHand = false): Segments {
   const index = segments.findIndex((s) => t > s.start + EPSILON && t < s.end - EPSILON);
   if (index < 0) return segments;
   const segment = segments[index];
+  const { split: _, ...rest } = segment;
   return [
     ...segments.slice(0, index),
     { ...segment, end: t },
-    { ...segment, start: t },
+    { ...rest, start: t, ...(byHand && { split: true }) },
     ...segments.slice(index + 1),
   ];
 }
@@ -57,19 +60,19 @@ export function changeRange(
   return split.map((s) => (s.start >= from - EPSILON && s.end <= to + EPSILON ? change(s) : s));
 }
 
-/** Joins neighbours that no longer differ. Called after cuts and restores, never after a split. */
+/** Joins neighbours that no longer differ. */
 export function merge(segments: Segments): Segments {
   const out: Segment[] = [];
   for (const segment of segments) {
     const last = out[out.length - 1];
-    if (last && same(last, segment)) out[out.length - 1] = { ...last, end: segment.end };
+    if (last && !segment.split && same(last, segment)) out[out.length - 1] = { ...last, end: segment.end };
     else out.push(segment);
   }
   return out;
 }
 
 const cutSegment = (why: CutReason) => (s: Segment) => (s.cut ? s : { ...s, cut: true, why });
-const keepSegment = (s: Segment): Segment => ({ start: s.start, end: s.end, cut: false, speed: s.speed });
+const keepSegment = ({ why: _, ...s }: Segment): Segment => ({ ...s, cut: false });
 
 export function cutRanges(segments: Segments, ranges: readonly Interval[], why: CutReason): Segments {
   return merge(ranges.reduce((all, range) => changeRange(all, range, cutSegment(why)), segments));
@@ -177,4 +180,33 @@ export function idleRanges(activity: ArrayLike<number>, rate: number, threshold:
     }
   }
   return ranges.filter((r) => r.end - r.start > EPSILON);
+}
+
+/** A border between a kept and a cut part, or an outer end that can be dragged inwards. */
+export interface Edge {
+  at: number;
+  /** Which side of the border is cut, or will be once an outer end is dragged. */
+  cutSide: 'before' | 'after';
+}
+
+export function edges(segments: Segments): Edge[] {
+  const found: Edge[] = [];
+  const total = sourceDuration(segments);
+  if (segments[0] && !segments[0].cut) found.push({ at: 0, cutSide: 'before' });
+  segments.forEach((s, i) => {
+    const before = segments[i - 1];
+    if (before && before.cut !== s.cut) found.push({ at: s.start, cutSide: before.cut ? 'before' : 'after' });
+  });
+  if (segments.at(-1) && !segments.at(-1)!.cut) found.push({ at: total, cutSide: 'after' });
+  return found;
+}
+
+/** Moves a border. Growing a cut may swallow what follows, shrinking one stops where it ends. */
+export function moveEdge(segments: Segments, { at, cutSide }: Edge, to: number): Segments {
+  const growing = cutSide === 'before' ? to > at : to < at;
+  const range = { start: Math.min(at, to), end: Math.max(at, to) };
+  if (growing) return cutRanges(segments, [range], 'manual');
+  const cut = segments.find((s) => s.cut && (cutSide === 'before' ? Math.abs(s.end - at) <= EPSILON : Math.abs(s.start - at) <= EPSILON));
+  if (!cut) return segments;
+  return restoreRange(segments, { start: Math.max(cut.start, range.start), end: Math.min(cut.end, range.end) });
 }

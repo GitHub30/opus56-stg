@@ -61,6 +61,12 @@ export class GifWriter {
     sink.bytes(frame.image);
   }
 
+  /** Holds the picture for longer, with a frame that changes nothing. */
+  pause(delay: number): void {
+    // One transparent pixel: minimum code size 2, then clear, 0, end in three-bit codes.
+    this.add({ x: 0, y: 0, width: 1, height: 1, delay }, { palette: null, transparent: 0, image: Uint8Array.of(2, 2, 0x44, 0x01, 0) });
+  }
+
   finish(): Uint8Array<ArrayBuffer> {
     this.sink.u8(0x3b);
     return this.sink.take();

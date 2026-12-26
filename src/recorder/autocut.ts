@@ -13,8 +13,8 @@ export interface Sighting {
 
 export type AutoCutPlan =
   | { mode: 'none' }
-  /** Remove these stretches of time. */
-  | { mode: 'cut'; ranges: Interval[] }
+  /** Remove these stretches of time. `wait` when the app was not in view, but the person was on the way back to it. */
+  | { mode: 'cut'; ranges: Interval[]; why?: 'wait' }
   /** The app was in the picture almost throughout, so cutting would leave nothing: cover it instead. */
   | { mode: 'mask'; ranges: Interval[]; box: Box };
 

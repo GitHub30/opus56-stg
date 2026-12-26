@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  changeRange, cutRanges, idleRanges, kept, nextKept, outputDuration, outputFrames, restoreRange, restoreReason,
+  changeRange, cutRanges, edges, idleRanges, kept, moveEdge, nextKept, outputDuration, outputFrames, restoreRange, restoreReason,
   segmentAt, setSpeed, sourceDuration, splitAt, toOutput, toSource, trimTo, wholeSource, type Segments,
 } from '~/editor/timeline.ts';
 
@@ -57,6 +57,17 @@ describe('timeline', () => {
     expect(segmentAt(split, 10)).toBe(1);
   });
 
+  it('keeps splits made by hand through later edits elsewhere', () => {
+    let all = [3, 5, 8].reduce((segments, t) => splitAt(segments, t, true), ten);
+    all = cutRanges(all, [all[1]], 'manual');
+    expect(all.map((s) => [s.start, s.cut])).toEqual([[0, false], [3, true], [5, false], [8, false]]);
+    all = restoreRange(all, all[1]);
+    expect(all.map((s) => s.start)).toEqual([0, 3, 5, 8]);
+    // A cut that only starts at a split does not turn its other edge into one.
+    all = restoreRange(cutRanges(all, [{ start: 8, end: 9 }], 'manual'), { start: 0, end: 10 });
+    expect(all.map((s) => s.start)).toEqual([0, 3, 5, 8]);
+  });
+
   it('maps between source and output time across cuts and speeds', () => {
     let s = cutRanges(ten, [{ start: 2, end: 4 }], 'manual');
     s = setSpeed(s, { start: 4, end: 8 }, 2);
@@ -107,5 +118,35 @@ describe('timeline', () => {
       valid(s, 60);
       expect(sourceDuration(s)).toBe(60);
     }
+  });
+});
+
+describe('dragging borders', () => {
+  const base = cutRanges(wholeSource(10), [{ start: 4, end: 6 }], 'manual');
+  const cuts = (segments: ReturnType<typeof wholeSource>) => segments.filter((s) => s.cut).map((s) => [s.start, s.end]);
+
+  it('lists the outer ends and every change between kept and cut', () => {
+    expect(edges(base)).toEqual([
+      { at: 0, cutSide: 'before' }, { at: 4, cutSide: 'after' }, { at: 6, cutSide: 'before' }, { at: 10, cutSide: 'after' },
+    ]);
+    const trimmed = cutRanges(wholeSource(10), [{ start: 0, end: 2 }], 'app');
+    expect(edges(trimmed)).toEqual([{ at: 2, cutSide: 'before' }, { at: 10, cutSide: 'after' }]);
+  });
+
+  it('trims from either end, and gives the footage back when dragged outwards again', () => {
+    const start = edges(base)[0];
+    expect(cuts(moveEdge(base, start, 1.5))).toEqual([[0, 1.5], [4, 6]]);
+    expect(cuts(moveEdge(base, start, 5))).toEqual([[0, 6]]);
+    const trimmed = moveEdge(base, start, 3);
+    expect(cuts(moveEdge(trimmed, edges(trimmed)[0], 1))).toEqual([[0, 1], [4, 6]]);
+  });
+
+  it('grows and shrinks a cut in the middle without touching what lies behind it', () => {
+    const [, left, right] = edges(base);
+    expect(cuts(moveEdge(base, left, 3))).toEqual([[3, 6]]);
+    expect(cuts(moveEdge(base, left, 5))).toEqual([[5, 6]]);
+    expect(cuts(moveEdge(base, left, 9))).toEqual([]);
+    expect(cuts(moveEdge(base, right, 8))).toEqual([[4, 8]]);
+    expect(cuts(moveEdge(base, right, 1))).toEqual([]);
   });
 });
