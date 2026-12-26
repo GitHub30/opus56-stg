@@ -126,7 +126,7 @@ export const page: PageMessages = {
       ['Nên dùng GIF hay MP4?',
         'Dùng MP4 ở nơi phát được video: cùng nội dung nhưng nhỏ hơn nhiều lần và giữ nguyên màu. Dùng GIF ở nơi chỉ nhận ảnh, hoặc khi cần tự lặp lại.'],
       ['Trình duyệt nào dùng được?',
-        'Quay được trên phiên bản mới của Chrome, Edge, Firefox và Safari trên máy tính. Chrome và Edge còn lưu thẳng vào thư mục bạn chọn. Trên điện thoại và máy tính bảng, bạn có thể mở và sửa tệp có sẵn.'],
+        'Quay được trên phiên bản mới của Chrome, Edge và Firefox trên máy tính. Safari có lẽ cũng được, nhưng chưa được kiểm tra kỹ. Chrome và Edge còn lưu thẳng vào thư mục bạn chọn. Trên điện thoại và máy tính bảng, bạn có thể mở và sửa tệp có sẵn.'],
       ['Vì sao xuất tệp nhanh?',
         'Phần xử lý điểm ảnh chạy bằng WebAssembly viết bằng Rust và được chia cho nhiều Web Worker. Ở nơi nhanh hơn, WebGPU giao việc vẽ cho card đồ họa.'],
       ['Có dùng ngoại tuyến được không?',
@@ -139,6 +139,7 @@ export const page: PageMessages = {
     source: 'Mã nguồn',
     report: 'Báo lỗi',
     llms: 'Tóm tắt cho trợ lý AI',
+    licenses: 'Giấy phép thư viện',
     made: 'Mọi xử lý đều diễn ra trong trình duyệt của bạn.',
   },
   app: {

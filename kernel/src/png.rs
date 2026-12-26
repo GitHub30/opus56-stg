@@ -22,7 +22,9 @@ unsafe fn filter<const TYPE: u8>(now: *const u8, up: *const u8, depth: usize, le
             let guess = match TYPE {
                 1 => v128_load(now.add(x - depth).cast()),
                 2 => v128_load(up.add(x).cast()),
-                4 => paeth(v128_load(now.add(x - depth).cast()), v128_load(up.add(x).cast()), v128_load(up.add(x - depth).cast())),
+                4 => {
+                    paeth(v128_load(now.add(x - depth).cast()), v128_load(up.add(x).cast()), v128_load(up.add(x - depth).cast()))
+                }
                 _ => u8x16_splat(0),
             };
             let value = u8x16_sub(here, guess);
@@ -41,7 +43,13 @@ unsafe fn filter<const TYPE: u8>(now: *const u8, up: *const u8, depth: usize, le
                 4 => {
                     let corner = *up.add(x - depth) as i32;
                     let (a, b, c) = ((above - corner).abs(), (left - corner).abs(), (left + above - 2 * corner).abs());
-                    if a <= b && a <= c { left } else if b <= c { above } else { corner }
+                    if a <= b && a <= c {
+                        left
+                    } else if b <= c {
+                        above
+                    } else {
+                        corner
+                    }
                 }
                 _ => 0,
             };

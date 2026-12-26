@@ -33,10 +33,8 @@ unsafe fn compare(now: *const u32, old: *mut u32, mask: *mut u8, length: usize, 
                 a[k] = v128_load(now.add(x + k * 4).cast());
                 b[k] = v128_load(old.add(x + k * 4).cast());
             }
-            let different = v128_or(
-                v128_or(v128_xor(a[0], b[0]), v128_xor(a[1], b[1])),
-                v128_or(v128_xor(a[2], b[2]), v128_xor(a[3], b[3])),
-            );
+            let different =
+                v128_or(v128_or(v128_xor(a[0], b[0]), v128_xor(a[1], b[1])), v128_or(v128_xor(a[2], b[2]), v128_xor(a[3], b[3])));
             if !v128_any_true(different) {
                 v128_store(mask.add(x).cast(), i32x4_splat(0));
                 x += 16;
@@ -162,7 +160,8 @@ impl Screen {
 pub extern "C" fn screen_new(width: usize, height: usize) -> *mut Screen {
     let count = width * height;
     Box::into_raw(Box::new(Screen {
-        width, height,
+        width,
+        height,
         started: false,
         drawn: Vec::with_capacity(count),
         mask: vec![0; count],
@@ -182,7 +181,13 @@ pub unsafe extern "C" fn screen_free(screen: *mut Screen) {
 /// Returns how many pixels changed by more than `limit` inside the given area.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn screen_next(
-    screen: &mut Screen, frame: *const u32, limit: i32, x: usize, y: usize, width: usize, height: usize,
+    screen: &mut Screen,
+    frame: *const u32,
+    limit: i32,
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
 ) -> u32 {
     unsafe { screen.next(frame, limit, [x, y, width, height]) }
 }
@@ -193,7 +198,13 @@ const TILE: usize = 16;
 /// The same for a picture that differs from the one before only in some tiles. The first time, all of them are needed.
 /// `places` counts tiles from the top left, row by row. `pixels` holds whole tiles, also at the edges.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn screen_next_tiles(screen: &mut Screen, places: *const u32, pixels: *const u32, count: usize, limit: i32) -> u32 {
+pub unsafe extern "C" fn screen_next_tiles(
+    screen: &mut Screen,
+    places: *const u32,
+    pixels: *const u32,
+    count: usize,
+    limit: i32,
+) -> u32 {
     if count == 0 {
         return 0;
     }
@@ -237,7 +248,15 @@ pub extern "C" fn screen_drawn(screen: &Screen) -> *const u32 {
 
 /// Puts a packed change into the picture.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn screen_apply(screen: &mut Screen, x: usize, y: usize, width: usize, height: usize, colors: *const u32, bits: *const u8) {
+pub unsafe extern "C" fn screen_apply(
+    screen: &mut Screen,
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
+    colors: *const u32,
+    bits: *const u8,
+) {
     if !screen.started {
         screen.whole(colors);
         return;

@@ -30,6 +30,7 @@ function Footer() {
         <a href={REPOSITORY} rel="noopener"><IconGithub size={18} />{t.source}</a>
         <a href={`${REPOSITORY}/issues`} rel="noopener">{t.report}</a>
         <a href={`${import.meta.env.BASE_URL}llms.txt`}>{t.llms}</a>
+        <a href={`${import.meta.env.BASE_URL}licenses.txt`}>{t.licenses}</a>
       </div>
     </footer>
   );

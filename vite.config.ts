@@ -22,6 +22,8 @@ export default defineConfig(({ isSsrBuild }) => ({
     cssCodeSplit: true,
     manifest: !isSsrBuild,
     copyPublicDir: !isSsrBuild,
+    // The libraries in the bundle ask for their licences to travel with them.
+    license: isSsrBuild ? false : { fileName: 'licenses.txt' },
     modulePreload: { polyfill: false },
     reportCompressedSize: true,
     assetsInlineLimit: 0,

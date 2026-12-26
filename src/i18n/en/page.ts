@@ -126,7 +126,7 @@ export const page = {
       ['Should I use a GIF or an MP4?',
         'Use MP4 where the service plays it: the same clip is several times smaller and keeps all colours. Use a GIF where only images are allowed, or when it should loop and play by itself.'],
       ['Which browsers work?',
-        'Recording works in current versions of Chrome, Edge, Firefox and Safari on a computer. Chrome and Edge can also save straight to a folder you choose. On phones and tablets you can open and edit existing files.'],
+        'Recording works in current versions of Chrome, Edge and Firefox on a computer. It should in Safari too, which has been tested less. Chrome and Edge can also save straight to a folder you choose. On phones and tablets you can open and edit existing files.'],
       ['Why is the export fast?',
         'The pixel work runs in WebAssembly, written in Rust, and is spread over several Web Workers. Where it is faster, WebGPU lets the graphics card do the drawing.'],
       ['Does it work offline?',
@@ -139,6 +139,7 @@ export const page = {
     source: 'Source code',
     report: 'Report a problem',
     llms: 'Summary for AI assistants',
+    licenses: 'Third-party licences',
     made: 'Runs entirely in your browser.',
   },
   app: {

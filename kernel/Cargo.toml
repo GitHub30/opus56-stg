@@ -2,7 +2,6 @@
 name = "kurokorec-kernel"
 version = "1.0.0"
 edition = "2024"
-license = "MIT"
 publish = false
 description = "The hot loops of KurokoRec: finding changes, reducing colours, LZW, PNG filters and motion search, with WebAssembly SIMD."
 

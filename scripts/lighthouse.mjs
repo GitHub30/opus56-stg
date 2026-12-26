@@ -23,7 +23,8 @@ async function measure({ url, form, dark, categories }) {
     const lost = Object.values(lhr.categories).flatMap((c) => c.auditRefs.filter((r) => r.weight && (lhr.audits[r.id].score ?? 1) < 1).map((r) => `${r.id}: ${lhr.audits[r.id].displayValue ?? lhr.audits[r.id].title}`));
     // Speed is judged on a curve, so a page can reach 100 and still have an audit that is a little below its best.
     const perfect = scores.every(([, score]) => score === 100);
-    console.log(`${new URL(url).pathname} ${form}, ${dark ? 'dark' : 'light'}: ${scores.map(([id, score]) => `${id} ${score}`).join(', ')}${perfect ? '' : `\n  ${lost.join('\n  ')}`}`);
+    const speed = ['first-contentful-paint', 'largest-contentful-paint', 'total-blocking-time', 'cumulative-layout-shift', 'speed-index'].flatMap((id) => lhr.audits[id]?.displayValue ?? []);
+    console.log(`${new URL(url).pathname} ${form}, ${dark ? 'dark' : 'light'}: ${scores.map(([id, score]) => `${id} ${score}`).join(', ')}${speed.length ? ` (${speed.join(', ')})` : ''}${perfect ? '' : `\n  ${lost.join('\n  ')}`}`);
     return perfect;
   } finally {
     await chrome.kill();

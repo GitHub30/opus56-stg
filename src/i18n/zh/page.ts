@@ -126,7 +126,7 @@ export const page: PageMessages = {
       ['该用 GIF 还是 MP4？',
         '平台能播放视频时选 MP4：同样的内容体积只有几分之一，颜色也不会减少。只能用图片，或希望自动循环播放时选 GIF。'],
       ['支持哪些浏览器？',
-        '电脑上最新版的 Chrome、Edge、Firefox 和 Safari 都能录制。Chrome 和 Edge 还能直接保存到你选择的文件夹。手机和平板可以打开并编辑已有文件。'],
+        '电脑上最新版的 Chrome、Edge 和 Firefox 都能录制。Safari 应该也可以，但测试得较少。Chrome 和 Edge 还能直接保存到你选择的文件夹。手机和平板可以打开并编辑已有文件。'],
       ['为什么导出很快？',
         '像素处理由 Rust 编写的 WebAssembly 完成，并由多个 Web Worker 分担。在更快的情况下，还会通过 WebGPU 让显卡负责绘制。'],
       ['可以离线使用吗？',
@@ -139,6 +139,7 @@ export const page: PageMessages = {
     source: '源代码',
     report: '反馈问题',
     llms: '面向 AI 助手的概要',
+    licenses: '第三方许可证',
     made: '所有处理都在你的浏览器中完成。',
   },
   app: {

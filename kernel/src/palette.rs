@@ -375,7 +375,9 @@ fn measure(points: &[Point], from: usize, to: usize) -> Cluster {
             squares[1] = i64x2_add(squares[1], u64x2_extmul_high_u32x4(at, weighted));
         }
     }
-    let three = |v: [v128; 2]| [u64x2_extract_lane::<0>(v[0]), u64x2_extract_lane::<1>(v[0]), u64x2_extract_lane::<0>(v[1])].map(|v| v as f64);
+    let three = |v: [v128; 2]| {
+        [u64x2_extract_lane::<0>(v[0]), u64x2_extract_lane::<1>(v[0]), u64x2_extract_lane::<0>(v[1])].map(|v| v as f64)
+    };
     let (sums, squares) = (three(sums), three(squares));
     let weight = weight as f64;
     let mut mean = [0.0; 3];
@@ -433,14 +435,14 @@ impl Pixels<'_> {
         let count = self.colors.len();
         let mut i = 0;
         while i < count {
-            if let Some(mask) = self.mask {
-                if mask[i] == 0 {
-                    i += 1;
-                    while i + 16 <= count && !v128_any_true(unsafe { v128_load(mask.as_ptr().add(i).cast()) }) {
-                        i += 16;
-                    }
-                    continue;
+            if let Some(mask) = self.mask
+                && mask[i] == 0
+            {
+                i += 1;
+                while i + 16 <= count && !v128_any_true(unsafe { v128_load(mask.as_ptr().add(i).cast()) }) {
+                    i += 16;
                 }
+                continue;
             }
             let color = self.colors[i];
             let start = i;
@@ -448,7 +450,9 @@ impl Pixels<'_> {
             match self.mask {
                 None => {
                     let same = u32x4_splat(color);
-                    while i + 4 <= count && i32x4_all_true(i32x4_eq(unsafe { v128_load(self.colors.as_ptr().add(i).cast()) }, same)) {
+                    while i + 4 <= count
+                        && i32x4_all_true(i32x4_eq(unsafe { v128_load(self.colors.as_ptr().add(i).cast()) }, same))
+                    {
                         i += 4;
                     }
                     while i < count && self.colors[i] == color {
@@ -676,6 +680,7 @@ impl State {
     }
 
     /// Maps colours to entries, with the dither pattern fixed to the screen.
+    #[allow(clippy::too_many_arguments)]
     fn map(&mut self, pixels: Pixels, x0: usize, y0: usize, dither: f64, local: bool, transparent: u8, out: &mut Vec<u8>) {
         out.clear();
         out.resize(pixels.colors.len() + 8, transparent);
@@ -702,9 +707,9 @@ impl State {
                 return true;
             }
             let (mut x, mut y) = (start % width, start / width);
-            for i in start..start + length {
+            for entry in &mut out[start..start + length] {
                 let pattern = BAYER[((y + y0) & 7) << 3 | ((x + x0) & 7)];
-                out[i] = if pattern < last.share { last.partner } else { last.index };
+                *entry = if pattern < last.share { last.partner } else { last.index };
                 x += 1;
                 if x == width {
                     x = 0;

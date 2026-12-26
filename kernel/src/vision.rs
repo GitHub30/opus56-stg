@@ -114,7 +114,7 @@ fn halve(image: Grey, out: &mut Vec<u8>) {
     for y in 0..h {
         let above = &image.data[y * 2 * image.width as usize..][..w * 2];
         let below = &image.data[(y * 2 + 1) * image.width as usize..][..w * 2];
-        for ((to, a), b) in out[y * w..][..w].iter_mut().zip(above.chunks_exact(2)).zip(below.chunks_exact(2)) {
+        for ((to, a), b) in out[y * w..][..w].iter_mut().zip(above.as_chunks::<2>().0).zip(below.as_chunks::<2>().0) {
             *to = ((a[0] as u32 + a[1] as u32 + b[0] as u32 + b[1] as u32 + 2) >> 2) as u8;
         }
     }
@@ -130,14 +130,26 @@ struct Work {
     small_detail: Vec<u32>,
     found: [f64; 3],
 }
-static WORK: Global<Work> = Global::new(Work { image: Vec::new(), patch: Vec::new(), detail: Vec::new(), small_detail: Vec::new(), found: [0.0; 3] });
+static WORK: Global<Work> =
+    Global::new(Work { image: Vec::new(), patch: Vec::new(), detail: Vec::new(), small_detail: Vec::new(), found: [0.0; 3] });
 
 /// Finds `patch` in `image`. Returns a pointer to x, y and the mean difference per pixel.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vision_find(
-    image: *const u8, width: i32, height: i32, patch: *const u8, patch_width: i32, patch_height: i32, near_x: i32, near_y: i32,
+    image: *const u8,
+    width: i32,
+    height: i32,
+    patch: *const u8,
+    patch_width: i32,
+    patch_height: i32,
+    near_x: i32,
+    near_y: i32,
 ) -> *const f64 {
-    let grey = |data: *const u8, width: i32, height: i32| Grey { width, height, data: unsafe { core::slice::from_raw_parts(data, (width * height) as usize) } };
+    let grey = |data: *const u8, width: i32, height: i32| Grey {
+        width,
+        height,
+        data: unsafe { core::slice::from_raw_parts(data, (width * height) as usize) },
+    };
     let image = grey(image, width, height);
     let patch = grey(patch, patch_width, patch_height);
     let work = unsafe { WORK.get() };
@@ -158,7 +170,9 @@ pub unsafe extern "C" fn vision_find(
         prepare(small_patch, &mut work.small_detail);
         // Anything farther than this costs more than staying.
         let reach = if best_cost < DISTANCE_COST { ((best_cost / DISTANCE_COST) * diagonal) as i32 + 1 } else { width + height };
-        let span = |near: i32, small: i32, patch: i32| (((near - reach) >> 1).max(-(patch >> 1)), ((near + reach) >> 1).min(small - (patch >> 1)));
+        let span = |near: i32, small: i32, patch: i32| {
+            (((near - reach) >> 1).max(-(patch >> 1)), ((near + reach) >> 1).min(small - (patch >> 1)))
+        };
         let (x0, x1) = span(near_x, small.width, small_patch.width);
         let (y0, y1) = span(near_y, small.height, small_patch.height);
 

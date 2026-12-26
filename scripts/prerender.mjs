@@ -102,6 +102,12 @@ await write('404.html', `<!doctype html>
 </html>
 `);
 
+// Its licence wants people to know where the source of this library is.
+const licenses = await readFile(join(dist, 'licenses.txt'), 'utf8');
+const explained = licenses.replace(/^## mediabunny .*$/m, '$&\n\nUsed unchanged. Source code: https://github.com/Vanilagy/mediabunny');
+if (explained === licenses) throw new Error('The licence of mediabunny is missing');
+await write('licenses.txt', explained);
+
 await rm(join(dist, '.vite'), { recursive: true });
 await rm(join(dist, cssPath.slice(BASE.length)));
 
@@ -110,7 +116,7 @@ const listed = async (dir) =>
   (await Promise.all((await readdir(dir, { withFileTypes: true })).map((entry) => (entry.isDirectory() ? listed(join(dir, entry.name)) : join(dir, entry.name))))).flat();
 const offline = (await listed(dist))
   .map((file) => relative(dist, file))
-  .filter((file) => !/^(og|screens)\/|^(sw\.js|404\.html|robots\.txt|sitemap\.xml|llms.*|\.nojekyll)$/.test(file))
+  .filter((file) => !/^(og|screens)\/|^(sw\.js|404\.html|robots\.txt|sitemap\.xml|llms.*|licenses\.txt|\.nojekyll)$/.test(file))
   .map((file) => file.replace(/(^|\/)index\.html$/, '$1'))
   .sort();
 const digest = createHash('sha256');

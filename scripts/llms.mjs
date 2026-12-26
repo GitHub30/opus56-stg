@@ -13,7 +13,7 @@ export function llmsIndex({ messages, LOCALES, LOCALE_INFO, root }) {
 - Size targets: GitHub, Qiita, Zenn, X, Discord, Notion, or any number of megabytes
 - Optional AI: Gemini 3.5 Flash Lite without a key (not in the EEA, Switzerland and the UK), or with the user's own GEMINI_API_KEY. For adults
 - Under the hood: WebCodecs, WebAssembly written in Rust, Web Workers, WebGPU where it is faster
-- Licence: MIT, source at https://github.com/GitHub30/opus56-stg
+- Source code: https://github.com/GitHub30/opus56-stg
 
 ## Pages
 

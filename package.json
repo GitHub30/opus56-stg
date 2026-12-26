@@ -4,7 +4,6 @@
   "private": true,
   "type": "module",
   "description": "Record your screen in the browser, edit it, and export a GIF or video that fits the upload limit. The recorder cuts itself out of the footage.",
-  "license": "MIT",
   "engines": {
     "node": ">=22.18"
   },
@@ -29,6 +28,7 @@
   "devDependencies": {
     "@playwright/test": "1.63.0",
     "@types/node": "^22.0.0",
+    "chrome-launcher": "1.2.3",
     "lighthouse": "13.9.1",
     "preact-render-to-string": "6.8.4",
     "typescript": "7.1.2",

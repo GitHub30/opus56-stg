@@ -14,7 +14,8 @@ struct Output {
     /// Entries, whether they are for this frame alone, colours, image and its length.
     result: [u32; 5],
 }
-static OUTPUT: Global<Output> = Global::new(Output { palette: Vec::new(), indices: Vec::new(), image: Vec::new(), result: [0; 5] });
+static OUTPUT: Global<Output> =
+    Global::new(Output { palette: Vec::new(), indices: Vec::new(), image: Vec::new(), result: [0; 5] });
 
 fn palette_bits(entries: usize) -> u32 {
     (entries.max(2) - 1).ilog2() + 1
@@ -51,7 +52,16 @@ pub unsafe extern "C" fn gif_share(rgb: *const [u8; 3], entries: usize, exact: b
 /// Returns a pointer to: entries used, 1 if they belong to this frame alone, colours, image data, its length.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn gif_frame(
-    colors: *const u32, mask: *const u8, width: usize, height: usize, x: usize, y: usize, changed: usize, max_colors: usize, dither: f64, lossy: f64,
+    colors: *const u32,
+    mask: *const u8,
+    width: usize,
+    height: usize,
+    x: usize,
+    y: usize,
+    changed: usize,
+    max_colors: usize,
+    dither: f64,
+    lossy: f64,
 ) -> *const u32 {
     let pixels = unsafe { pixels(colors, mask, width, height) };
     let Output { indices, image, result, .. } = unsafe { OUTPUT.get() };
@@ -73,7 +83,9 @@ pub unsafe extern "C" fn gif_frame(
     let transparent = if hole > 0 { rgb.len() } else { usize::MAX };
     image.clear();
     lzw::encode(
-        image, indices, palette_bits(entries).max(2),
+        image,
+        indices,
+        palette_bits(entries).max(2),
         (lossy > 0.0).then_some(Lossy { tolerance: lossy, wanted: pixels.colors, palette: rgb, transparent }),
     );
     *result = [rgb.len() as u32, !shared as u32, rgb.as_ptr() as u32, image.as_ptr() as u32, image.len() as u32];
