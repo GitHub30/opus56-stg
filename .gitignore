@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dist-ssr/
+.vite/
+coverage/
+test-results/
+playwright-report/
+.lighthouse/
+# secrets never belong in this repository
+.env
+.env.*
+.dev.vars
+.wrangler/
+*.local
+.DS_Store
