@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { app } from '../i18n/app.ts';
 import { IconRecord } from '../ui/icons.tsx';
+import { MicrophoneSwitch } from '../ui/MicrophoneSwitch.tsx';
 import { RecordingControls } from './RecorderScreen.tsx';
 import type { Session } from './session.ts';
 
@@ -23,10 +24,11 @@ export function CameraScreen({ session, onCancel }: { session: Session; onCancel
       <div class="camera__bar">
         {phase.name === 'recording' && <RecordingControls session={session} recorder={phase.recorder} onCancel={onCancel} />}
         {phase.name === 'saving' && <p role="status">{t.saving}</p>}
-        {phase.name === 'asking' && <p>{t.askingCamera}</p>}
+        {phase.name === 'asking' && <p>{phase.what === 'microphone' ? t.askingMicrophone : t.askingCamera}</p>}
         {phase.name === 'idle' && (
           <>
             {phase.problem && <p role="alert">{phase.problem}</p>}
+            {stream && <MicrophoneSwitch />}
             {stream
               ? <button type="button" class="btn btn--primary" onClick={() => void session.recordStream(stream, 3)}><IconRecord />{t.start}</button>
               : <button type="button" class="btn btn--primary" onClick={() => void session.openCamera()}>{t.tryAgain}</button>}

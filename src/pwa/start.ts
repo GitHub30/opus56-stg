@@ -87,6 +87,7 @@ async function keepOffline() {
   };
   const registration = await serviceWorker.register(`${BASE}sw.js`, { scope: BASE });
   if (registration.waiting && serviceWorker.controller) offer(registration.waiting);
+  serviceWorker.controller?.postMessage('tidy');
   registration.addEventListener('updatefound', () => {
     const worker = registration.installing;
     worker?.addEventListener('statechange', () => {

@@ -38,6 +38,7 @@ export const page: PageMessages = {
     edited: (when) => `${when} 편집`,
     discard: (name) => `‘${name}’ 삭제`,
     discarded: (name) => `‘${name}’을(를) 삭제했습니다.`,
+    elsewhere: '이 프로젝트는 다른 탭이나 창에서 열려 있습니다. 먼저 그쪽을 닫아 주세요.',
     undo: '실행 취소',
   },
   demo: {

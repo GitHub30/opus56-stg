@@ -38,6 +38,7 @@ export const page: PageMessages = {
     edited: (when) => `Sửa ${when}`,
     discard: (name) => `Xóa “${name}”`,
     discarded: (name) => `Đã xóa “${name}”.`,
+    elsewhere: 'Dự án này đang mở ở thẻ hoặc cửa sổ khác. Hãy đóng nó ở đó trước.',
     undo: 'Hoàn tác',
   },
   demo: {

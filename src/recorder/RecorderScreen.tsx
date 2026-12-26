@@ -45,7 +45,8 @@ export function RecorderScreen({ session, onCancel }: { session: Session; onCanc
       </>
     );
   else if (phase.name === 'saving') content = <><div class="spinner" /><p role="status">{t.saving}</p></>;
-  else if (phase.name === 'asking') content = <><h1>{t.choose}</h1><p>{t.chooseHint}</p></>;
+  else if (phase.name === 'asking')
+    content = phase.what === 'microphone' ? <><h1>{t.idle}</h1><p>{t.askingMicrophone}</p></> : <><h1>{t.choose}</h1><p>{t.chooseHint}</p></>;
   else
     content = (
       <>

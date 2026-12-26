@@ -2,12 +2,13 @@ import type { TargetedPointerEvent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { app } from '../i18n/app.ts';
 import { IconClose, IconRecord, IconUndo } from '../ui/icons.tsx';
+import { MicrophoneSwitch } from '../ui/MicrophoneSwitch.tsx';
 import { RecordingControls } from './RecorderScreen.tsx';
 import type { Session } from './session.ts';
 
 interface Stroke {
-  color: string;
-  width: number;
+  /** Place in the list of colours, so that it stays readable when the paper changes. Null for the eraser. */
+  ink: number | null;
   points: { x: number; y: number; width: number }[];
 }
 
@@ -18,8 +19,8 @@ const WIDTHS = [4, 9, 20];
 /** Recording goes on for this long after the pen is lifted, so letters and words stay in one flow. */
 const LINGER = 600;
 
-function drawStroke(context: CanvasRenderingContext2D, { color, points }: Stroke, from = 1) {
-  context.strokeStyle = context.fillStyle = color;
+function drawStroke(context: CanvasRenderingContext2D, { ink, points }: Stroke, paper: Paper, from = 1) {
+  context.strokeStyle = context.fillStyle = ink === null ? PAPERS[paper] : INKS[paper][ink];
   context.lineCap = context.lineJoin = 'round';
   if (points.length === 1) {
     context.beginPath();
@@ -40,6 +41,7 @@ export function BoardScreen({ session, onCancel }: { session: Session; onCancel:
   const t = app.value.board;
   const phase = session.phase.value;
   const canvas = useRef<HTMLCanvasElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const strokes = useRef<Stroke[]>([]);
   const lifted = useRef(0);
   const [paper, setPaper] = useState<Paper>('white');
@@ -53,7 +55,7 @@ export function BoardScreen({ session, onCancel }: { session: Session; onCancel:
     const context = canvas.current!.getContext('2d')!;
     context.fillStyle = PAPERS[paper];
     context.fillRect(0, 0, canvas.current!.width, canvas.current!.height);
-    for (const stroke of strokes.current) drawStroke(context, stroke);
+    for (const stroke of strokes.current) drawStroke(context, stroke, paper);
   };
 
   useEffect(() => {
@@ -62,30 +64,30 @@ export function BoardScreen({ session, onCancel }: { session: Session; onCancel:
     const scale = Math.min(2, Math.max(1, devicePixelRatio), 1920 / box.width);
     canvas.current!.width = Math.round((box.width * scale) / 2) * 2;
     canvas.current!.height = Math.round((box.height * scale) / 2) * 2;
+    // There is less in the bar once the recording has begun, which would leave a gap beside the paper.
+    bar.current!.style.minHeight = `${bar.current!.offsetHeight}px`;
   }, []);
-  useEffect(() => {
-    // Strokes keep their place in the colour list, so they stay readable when the paper changes.
-    const [from, to] = paper === 'white' ? [INKS.black, INKS.white] : [INKS.white, INKS.black];
-    for (const stroke of strokes.current) {
-      const index = from.indexOf(stroke.color);
-      if (index >= 0) stroke.color = to[index];
-    }
-    repaint();
-  }, [paper]);
+  useEffect(repaint, [paper]);
 
-  const scale = () => canvas.current!.width / canvas.current!.getBoundingClientRect().width;
   const pointFor = (event: PointerEvent) => {
-    const box = canvas.current!.getBoundingClientRect();
+    // Like the picture on the screen: as large as the place for it allows, and in the middle.
+    const paper = canvas.current!;
+    const box = paper.getBoundingClientRect();
+    const scale = Math.max(paper.width / box.width, paper.height / box.height);
     const pressure = event.pointerType === 'pen' ? 0.35 + event.pressure * 1.3 : 1;
-    return { x: (event.clientX - box.left) * scale(), y: (event.clientY - box.top) * scale(), width: width * scale() * (erasing ? 3 : pressure) };
+    return {
+      x: paper.width / 2 + (event.clientX - box.left - box.width / 2) * scale,
+      y: paper.height / 2 + (event.clientY - box.top - box.height / 2) * scale,
+      width: width * scale * (erasing ? 3 : pressure),
+    };
   };
   const down = (event: TargetedPointerEvent<HTMLCanvasElement>) => {
     if (event.button !== 0 || !event.isPrimary) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     clearTimeout(lifted.current);
     if (recorder && onlyDrawing) recorder.resume();
-    strokes.current.push({ color: erasing ? PAPERS[paper] : INKS[paper][ink], width, points: [pointFor(event)] });
-    drawStroke(canvas.current!.getContext('2d')!, strokes.current.at(-1)!);
+    strokes.current.push({ ink: erasing ? null : ink, points: [pointFor(event)] });
+    drawStroke(canvas.current!.getContext('2d')!, strokes.current.at(-1)!, paper);
   };
   const move = (event: TargetedPointerEvent<HTMLCanvasElement>) => {
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
@@ -93,7 +95,7 @@ export function BoardScreen({ session, onCancel }: { session: Session; onCancel:
     const from = stroke.points.length;
     const events = event.getCoalescedEvents?.() ?? [];
     for (const e of events.length ? events : [event]) stroke.points.push(pointFor(e));
-    drawStroke(canvas.current!.getContext('2d')!, stroke, from);
+    drawStroke(canvas.current!.getContext('2d')!, stroke, paper, from);
   };
   const up = () => {
     if (recorder && onlyDrawing) lifted.current = setTimeout(() => recorder.pause(), LINGER) as unknown as number;
@@ -116,7 +118,7 @@ export function BoardScreen({ session, onCancel }: { session: Session; onCancel:
         ref={canvas} class="board__paper" aria-label={t.canvas} role="img"
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       />
-      <div class="board__bar">
+      <div class="board__bar" ref={bar}>
         <div class="board__tools" role="group" aria-label={t.pen}>
           {INKS[paper].map((color, i) => (
             <button
@@ -135,8 +137,10 @@ export function BoardScreen({ session, onCancel }: { session: Session; onCancel:
         <div class="board__rec">
           {recorder && <RecordingControls session={session} recorder={recorder} onCancel={onCancel} />}
           {phase.name === 'saving' && <p role="status">{app.value.record.saving}</p>}
+          {phase.name === 'asking' && <p>{app.value.record.askingMicrophone}</p>}
           {phase.name === 'idle' && (
             <>
+              <MicrophoneSwitch />
               <label class="check">
                 <input type="checkbox" checked={onlyDrawing} onChange={(e) => setOnlyDrawing(e.currentTarget.checked)} />{t.onlyDrawing}
               </label>

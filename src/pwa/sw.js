@@ -13,19 +13,23 @@ self.addEventListener('install', (event) => {
   );
 });
 
+/** Deletes the files of older versions, once there is no other window that could still be running one of them. */
+async function tidy() {
+  const { installing, waiting } = self.registration;
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  if (installing || waiting || windows.length > 1) return;
+  for (const key of await caches.keys())
+    if (key.startsWith('kurokorec-') && key !== CACHE && key !== SHARED) await caches.delete(key);
+}
+
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    (async () => {
-      for (const key of await caches.keys())
-        if (key.startsWith('kurokorec-') && key !== CACHE && key !== SHARED) await caches.delete(key);
-      await self.clients.claim();
-    })(),
-  );
+  event.waitUntil(tidy().then(() => self.clients.claim()));
 });
 
 // The new version waits until the person agrees to reload: an open recording must not lose its code.
 self.addEventListener('message', (event) => {
   if (event.data === 'activate') self.skipWaiting();
+  if (event.data === 'tidy') event.waitUntil(tidy());
 });
 
 /** Files sent from another app's share sheet are parked in a cache, where the page picks them up. */
@@ -55,8 +59,10 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   event.respondWith(
     (async () => {
+      const address = url.origin + url.pathname;
       const cache = await caches.open(CACHE);
-      return (await cache.match(url.origin + url.pathname)) ?? fetch(request);
+      // A window that has not been reloaded yet asks for files of its own version.
+      return (await cache.match(address)) ?? (await caches.match(address)) ?? fetch(request);
     })(),
   );
 });

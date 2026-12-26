@@ -2,8 +2,7 @@ import { useRef } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { launch, studio } from '../app/launch.ts';
 import { formatMoment, page } from '../i18n/index.ts';
-import { claim } from '../storage/footage.ts';
-import { deleteProject, loadProject, saveProject, tidy } from '../storage/projects.ts';
+import { removeProject, revision } from '../storage/projects.ts';
 import { IconTrash } from '../ui/icons.tsx';
 import { toast } from '../ui/toast.tsx';
 
@@ -21,18 +20,18 @@ export const projects = signal<Listed[]>([]);
 /** Deletes a project at once. Its footage goes when the way back is no longer offered. */
 async function discard(id: string) {
   await studio.peek()?.abandon(id);
-  const project = await loadProject(id);
-  if (!project) return;
-  const footage = await claim(project.footage);
-  await deleteProject(id);
+  const removed = await removeProject(id);
   const t = page.peek().start;
-  toast(t.discarded(project.name), {
+  if (removed === null) {
+    // It is still there, so it has to be on the list again.
+    revision.value++;
+    toast(t.elsewhere, { tone: 'error' });
+  }
+  if (!removed) return;
+  toast(t.discarded(removed.name), {
     seconds: 8,
-    action: { label: t.undo, run: () => void saveProject(project).finally(footage.release) },
-    unused: () => {
-      footage.release();
-      void tidy();
-    },
+    action: { label: t.undo, run: () => void removed.restore() },
+    unused: () => void removed.forget().catch(() => undefined),
   });
 }
 

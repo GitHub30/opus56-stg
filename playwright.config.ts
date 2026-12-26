@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { chromium, defineConfig } from '@playwright/test';
 
-const PORT = 4190;
+const PORT = 4180;
 /** Where images with a ready-made browser keep it. Otherwise Playwright's own download is used. */
 const READY = '/opt/pw-browsers/chromium';
 

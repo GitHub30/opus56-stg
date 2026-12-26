@@ -41,6 +41,18 @@ for (const [what, name] of [['drawing', 'draw.worker'], ['compressing', 'frame.w
   });
 }
 
+test('a recording that cannot be written to the disk is kept in memory', async ({ page }) => {
+  await breakWorkers(page, 'write.worker');
+  await page.goto('');
+  await page.locator('.tile', { hasText: 'Whiteboard' }).click();
+  await page.getByLabel('Only record while drawing').uncheck();
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  await expect(page.locator('.rec-clock')).toContainText('0:01');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.locator('.tl__track')).toBeVisible();
+  await makeFile(page, { format: 'GIF' });
+});
+
 test('without a look at the footage, editing and exporting still work', async ({ page }) => {
   await page.route('**/analyze.worker-*.js', (route) => route.abort());
   await openClip(page);

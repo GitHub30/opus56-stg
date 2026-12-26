@@ -37,6 +37,7 @@ export const page = {
     /** The name of the button that deletes a project. */
     discard: (name: string) => `Delete ${name}`,
     discarded: (name: string) => `${name} was deleted.`,
+    elsewhere: 'This project is open in another tab or window. Close it there first.',
     undo: 'Undo',
   },
   demo: {

@@ -38,6 +38,7 @@ export const page: PageMessages = {
     edited: (when) => `${when}に編集`,
     discard: (name) => `「${name}」を削除`,
     discarded: (name) => `「${name}」を削除しました。`,
+    elsewhere: 'この作業は、別のタブかウィンドウで開かれています。先にそちらを閉じてください。',
     undo: '元に戻す',
   },
   demo: {

@@ -38,6 +38,7 @@ export const page: PageMessages = {
     edited: (when) => `${when}编辑`,
     discard: (name) => `删除“${name}”`,
     discarded: (name) => `已删除“${name}”。`,
+    elsewhere: '这个项目已在其他标签页或窗口中打开。请先在那里关闭它。',
     undo: '撤销',
   },
   demo: {

@@ -1,4 +1,6 @@
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
 import { download, dragTime, expect, makeFile, media, openClip, resultLength, test, tool, withoutDialogs } from './app.ts';
 
@@ -17,7 +19,7 @@ const storage = (page: Page) => page.evaluate(async () => {
   const [keys, values] = await Promise.all([store.getAllKeys(), store.getAll()].map((request) => new Promise<any[]>((resolve) => (request.onsuccess = () => resolve(request.result)))));
   db.close();
   const projects = values.filter((_, i) => keys[i].startsWith('project:')).sort((a, b) => b.savedAt - a.savedAt)
-    .map(({ name, footage, project, image }): Kept => ({ name, footage, cuts: project.segments.filter((s: { cut: boolean }) => s.cut).length, picture: image?.size > 0 }));
+    .map(({ name, footage, project, image }): Kept => ({ name, footage, cuts: project?.segments.filter((s: { cut: boolean }) => s.cut).length ?? -1, picture: image?.size > 0 }));
   const footage = keys.filter((key) => key.startsWith('files:'));
   try {
     for await (const name of (await (await navigator.storage.getDirectory()).getDirectoryHandle('recordings')).keys()) footage.push(name);
@@ -122,16 +124,21 @@ test('the oldest project makes room for the sixth, together with its footage', a
   await expect.poll(async () => (await storage(page)).footage.length).toBe(5);
 });
 
-test('files can be dropped anywhere, also in place of what is open', async ({ page }) => {
-  await openClip(page);
-  await tool(page, 'Crop');
-  await expect(page.getByLabel('Width')).toHaveValue('320');
+/** What a page is given when orders.mp4 is dragged onto it. */
+async function dragged(page: Page) {
   const data = (await readFile(media('orders.mp4'))).toString('base64');
-  const files = await page.evaluateHandle((data) => {
+  return page.evaluateHandle((data) => {
     const transfer = new DataTransfer();
     transfer.items.add(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], 'orders.mp4', { type: 'video/mp4' }));
     return transfer;
   }, data);
+}
+
+test('files can be dropped anywhere, also in place of what is open', async ({ page }) => {
+  await openClip(page);
+  await tool(page, 'Crop');
+  await expect(page.getByLabel('Width')).toHaveValue('320');
+  const files = await dragged(page);
   await page.dispatchEvent('body', 'dragenter', { dataTransfer: files });
   await expect(page.getByText('Drop to open')).toBeVisible();
   await page.dispatchEvent('body', 'drop', { dataTransfer: files });
@@ -170,14 +177,197 @@ test('two tabs do not get in each other’s way', async ({ page, context }) => {
   const before = await resultLength(page);
   await page.reload();
   await length(page, before);
-  // Even one that is deleted elsewhere can be finished.
+  // What is open in one tab can neither be opened nor deleted in the other.
   await other.bringToFront();
   await other.goBack();
+  const elsewhere = other.getByText('This project is open in another tab or window.');
+  await listed(other).last().locator('.projects__open').click();
+  await expect(elsewhere).toBeVisible();
+  await elsewhere.locator('..').getByRole('button', { name: 'Close' }).click();
   await listed(other).last().locator('.icon-btn').click();
-  await other.getByRole('status').getByRole('button', { name: 'Close' }).click();
-  await expect.poll(async () => (await storage(other)).projects.length).toBe(1);
+  await expect(elsewhere).toBeVisible();
+  await expect(listed(other)).toHaveCount(2);
+  expect((await storage(other)).projects).toHaveLength(2);
+  // One that is back on the start page lets go of it, with everything that was changed until then.
   await page.bringToFront();
-  await makeFile(page, { format: 'GIF' });
+  await dragTime(page, 0, 0.5);
+  await page.keyboard.press('Delete');
+  const after = await resultLength(page);
+  expect(after).toBeLessThan(before * 0.6);
+  await page.goBack();
+  await other.bringToFront();
+  await listed(other).last().locator('.projects__open').click();
+  await length(other, after);
+  await page.bringToFront();
+  await page.goForward();
+  await expect(page.getByText('This project is open in another tab or window.')).toBeVisible();
+});
+
+test('what is being recorded is not on the list, but is found again if the page dies', async ({ page, context }) => {
+  await draw(page, false);
+  const other = await context.newPage();
+  await withoutDialogs(other);
+  await other.goto('');
+  await expect.poll(async () => (await storage(other)).projects.length).toBe(1);
+  // Time for the other tab to look for leftovers.
+  await other.waitForTimeout(1200);
+  await expect(listed(other)).toHaveCount(0);
+  const footage = (await storage(other)).footage;
+  expect(footage).toHaveLength(1);
+  // As if the computer had run out of memory.
+  await Promise.all([page.waitForEvent('crash'), page.goto('chrome://crash').catch(() => undefined)]);
+  await other.reload();
+  await expect(listed(other)).toHaveCount(1);
+  await listed(other).first().locator('.projects__open').click();
+  await expect(other.getByText('This recording was cut short by a problem.')).toBeVisible();
+  expect(await resultLength(other)).toBeGreaterThan(0.9);
+  await makeFile(other, { format: 'GIF' });
+  await other.keyboard.press('Escape');
+  await saved(other, 0);
+  expect((await storage(other)).footage).toEqual(footage);
+});
+
+test('a recording that broke off before anything was written is not offered', async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.goto('');
+  await page.bringToFront();
+  await page.goto('');
+  await page.locator('.tile', { hasText: 'Whiteboard' }).click();
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  await expect(page.locator('.rec-clock')).toBeVisible();
+  await Promise.all([page.waitForEvent('crash'), page.goto('chrome://crash').catch(() => undefined)]);
+  expect(await storage(other)).toMatchObject({ projects: [{ cuts: -1 }], footage: [expect.stringContaining('.mp4')] });
+  await other.reload();
+  await expect.poll(() => storage(other)).toEqual({ projects: [], footage: [] });
+  await expect(listed(other)).toHaveCount(0);
+});
+
+test('a recording that is thrown away leaves nothing behind', async ({ page }) => {
+  await draw(page, false);
+  await expect.poll(async () => (await storage(page)).projects.length).toBe(1);
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.locator('.launcher')).toBeVisible();
+  await expect.poll(() => storage(page)).toEqual({ projects: [], footage: [] });
+});
+
+test.describe('on a full disk', () => {
+  test.use({ allowed: [/QuotaExceeded|quota|Could not save the project|could not be written/i] });
+
+  test('a recording ends there, and everything up to that point can be used', async ({ page, context }) => {
+    await page.goto('');
+    const browser = await context.newCDPSession(page);
+    const { origin } = new URL(page.url());
+    await browser.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 2_000_000 });
+    await draw(page, false);
+    // Something for the encoder to do.
+    await page.evaluate(() => {
+      const canvas = document.querySelector('canvas')!;
+      const context = canvas.getContext('2d')!;
+      const paint = () => {
+        for (let i = 0; i < 400; i++) {
+          context.fillStyle = `hsl(${Math.random() * 360} 80% 50%)`;
+          context.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, 60, 60);
+        }
+        if (canvas.isConnected) requestAnimationFrame(paint);
+      };
+      paint();
+    });
+    await expect(page.getByText('The disk is full, so the recording ended here.')).toBeVisible({ timeout: 25_000 });
+    await expect(page.locator('.tl__track')).toBeVisible();
+    expect(await resultLength(page)).toBeGreaterThan(0.9);
+    await makeFile(page, { format: 'GIF' });
+  });
+
+  test('a recording that finds no room at all says so', async ({ page, context }) => {
+    await page.goto('');
+    const browser = await context.newCDPSession(page);
+    const { usage } = await page.evaluate(() => navigator.storage.estimate());
+    await browser.send('Storage.overrideQuotaForOrigin', { origin: new URL(page.url()).origin, quotaSize: usage! + 1000 });
+    await draw(page, false);
+    await expect(page.getByRole('alert')).toHaveText('The disk is full, so nothing could be recorded.');
+    await expect(page.getByRole('button', { name: 'Start recording' })).toBeVisible();
+  });
+
+  test('projects stay for as long as the page does', async ({ page }) => {
+    await page.addInitScript(() => {
+      IDBObjectStore.prototype.put = () => { throw new DOMException('No space left', 'QuotaExceededError'); };
+    });
+    await openClip(page);
+    await expect(page.getByText('storage is full or switched off')).toBeVisible();
+    await dragTime(page, 0, 0.5);
+    await page.keyboard.press('Delete');
+    await length(page, 2);
+    // Something else takes its place before anything could be saved.
+    await page.dispatchEvent('body', 'drop', { dataTransfer: await dragged(page) });
+    await length(page, 9);
+    await page.goBack();
+    await expect(listed(page)).toHaveCount(2);
+    await listed(page).filter({ hasText: 'quarters' }).locator('.projects__open').click();
+    await length(page, 2);
+    await page.goBack();
+    // Deleted, and brought back.
+    await listed(page).filter({ hasText: 'orders' }).locator('.icon-btn').click();
+    await expect(listed(page)).toHaveCount(1);
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await listed(page).filter({ hasText: 'orders' }).locator('.projects__open').click();
+    await length(page, 9);
+    await makeFile(page, { format: 'GIF' });
+  });
+});
+
+test('what was asked for last wins, however long the rest takes', async ({ page }) => {
+  // A picture that only arrives when it is told to.
+  await page.addInitScript(() => {
+    const { arrayBuffer } = Blob.prototype;
+    const held = new Promise<void>((resolve) => Object.assign(window, { release: resolve }));
+    Blob.prototype.arrayBuffer = async function () {
+      if (this instanceof File) await held;
+      return arrayBuffer.call(this);
+    };
+  });
+  const release = () => page.evaluate(() => (window as unknown as { release(): void }).release());
+  await page.goto('');
+  await page.setInputFiles('input[type=file]', { name: 'slow.gif', mimeType: 'image/gif', buffer: Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64') });
+  const opening = page.getByText('Opening…');
+  await expect(opening).toBeVisible();
+  await page.locator('.tile', { hasText: 'Whiteboard' }).click();
+  await expect(opening).toHaveCount(0);
+  await page.getByLabel('Only record while drawing').uncheck();
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  await release();
+  await page.waitForTimeout(800);
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByLabel('Name of the recording')).toHaveValue(/^Recording /);
+});
+
+test('a double click opens a project once, however long it takes', async ({ page }) => {
+  await openClip(page);
+  await saved(page, 0);
+  await page.goBack();
+  await openClip(page, 'orders.mp4');
+  await saved(page, 0);
+  await page.goBack();
+  // Longer than anyone waits for another tab to let go of a project.
+  await page.evaluate(() => {
+    const { slice } = Blob.prototype;
+    const start = performance.now();
+    Blob.prototype.slice = function (...range) {
+      const part = slice.apply(this, range);
+      const { arrayBuffer, stream } = Blob.prototype;
+      const late = () => new Promise((resolve) => setTimeout(resolve, start + 2500 - performance.now()));
+      part.arrayBuffer = () => late().then(() => arrayBuffer.call(part));
+      part.stream = () => new ReadableStream({ start: async (controller) => {
+        await late();
+        for await (const chunk of stream.call(part) as unknown as AsyncIterable<Uint8Array>) controller.enqueue(chunk);
+        controller.close();
+      } });
+      return part;
+    };
+  });
+  await listed(page).filter({ hasText: 'quarters' }).locator('.projects__open').dblclick();
+  await expect(page.getByText('Opening…')).toBeVisible();
+  await expect(page.getByLabel('Name of the recording')).toHaveValue('quarters');
+  await expect(page.locator('.toast')).toHaveCount(0);
 });
 
 test.describe('closing the page', () => {
@@ -254,6 +444,44 @@ test.describe('with the service worker', () => {
     await page.locator('.lang__button').click();
     await page.locator('#lang-menu a', { hasText: '日本語' }).click();
     await expect(page.locator('.launcher__record strong')).toHaveText('画面を録画');
+  });
+
+  test('a new version leaves windows alone that still show the old one', async ({ page, context, baseURL }) => {
+    // The site as it is, until there is a new version, which does without one of the old files.
+    let released = false;
+    const server = createServer(async (request, response) => {
+      const answer = await fetch(new URL(request.url!, baseURL));
+      let [status, body] = [answer.status, Buffer.from(await answer.arrayBuffer())];
+      if (released && request.url!.includes('export.worker')) [status, body] = [404, Buffer.from('')];
+      if (released && request.url!.endsWith('/sw.js')) body = Buffer.from(body.toString().replace(/BUILD = "[^"]*"/, 'BUILD = "next"').replace(/"[^"]*export\.worker[^"]*",?/, ''));
+      response.writeHead(status, { 'content-type': answer.headers.get('content-type') ?? '' }).end(body);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const address = `http://localhost:${(server.address() as AddressInfo).port}${new URL(baseURL!).pathname}`;
+      const versions = () => page.evaluate(async () => (await caches.keys()).filter((key) => key !== 'kurokorec-shared'));
+      await page.goto(address);
+      await installed(page);
+      const [before] = await versions();
+      const other = await context.newPage();
+      await other.goto(address);
+      released = true;
+      await other.evaluate(async () => (await navigator.serviceWorker.ready).update());
+      await Promise.all([other.waitForEvent('load'), other.getByRole('button', { name: 'Reload' }).click()]);
+      expect((await versions()).sort()).toEqual([before, 'kurokorec-next'].sort());
+      // The old window only asks for that file now.
+      await openClip(page);
+      await makeFile(page, { format: 'GIF' });
+      await page.keyboard.press('Escape');
+      await saved(page, 0);
+      // Once nobody needs the old files any more, they go.
+      await other.close();
+      await page.reload();
+      await expect.poll(versions).toEqual(['kurokorec-next']);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
   });
 
   test('takes files from the share sheet of other apps', async ({ page }) => {

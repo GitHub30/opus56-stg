@@ -1,15 +1,12 @@
 import { useRef } from 'preact/hooks';
 import { launch, warmUp } from '../app/launch.ts';
-import { startOptions, type StartOptions } from '../app/state.ts';
+import { setOption, startOptions, type StartOptions } from '../app/state.ts';
 import { page } from '../i18n/index.ts';
-import { IconBoard, IconCamera, IconMic, IconOpen, IconRecord, IconSound } from '../ui/icons.tsx';
+import { IconBoard, IconCamera, IconOpen, IconRecord, IconSound } from '../ui/icons.tsx';
+import { MicrophoneSwitch } from '../ui/MicrophoneSwitch.tsx';
 import { Projects } from './Projects.tsx';
 
 export const FILE_TYPES = 'video/*,image/*,.mkv,.mov';
-
-function set<K extends keyof StartOptions>(key: K, value: StartOptions[K]) {
-  startOptions.value = { ...startOptions.value, [key]: value };
-}
 
 export function Launcher() {
   const t = page.value.start;
@@ -30,16 +27,13 @@ export function Launcher() {
         </button>
         <div class="launcher__options">
           <label class="check">
-            <input type="checkbox" checked={options.systemAudio} onChange={(e) => set('systemAudio', e.currentTarget.checked)} />
+            <input type="checkbox" checked={options.systemAudio} onChange={(e) => setOption('systemAudio', e.currentTarget.checked)} />
             <IconSound size={18} />{t.systemAudio}
           </label>
-          <label class="check">
-            <input type="checkbox" checked={options.microphone} onChange={(e) => set('microphone', e.currentTarget.checked)} />
-            <IconMic size={18} />{t.microphone}
-          </label>
+          <MicrophoneSwitch />
           <label class="launcher__rate">
             {t.frameRate}
-            <select value={options.frameRate} onChange={(e) => set('frameRate', Number(e.currentTarget.value) as StartOptions['frameRate'])}>
+            <select value={options.frameRate} onChange={(e) => setOption('frameRate', Number(e.currentTarget.value) as StartOptions['frameRate'])}>
               {[15, 30, 60].map((rate) => <option key={rate} value={rate} selected={rate === options.frameRate}>{rate} fps</option>)}
             </select>
           </label>

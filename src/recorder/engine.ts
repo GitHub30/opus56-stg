@@ -1,9 +1,9 @@
 import { signal } from '@preact/signals';
 import {
-  BufferTarget, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, MediaStreamAudioTrackSource, MediaStreamVideoTrackSource,
-  Mp4OutputFormat, Output, Quality, StreamTarget, WebMOutputFormat, type VideoSample,
+  getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, MediaStreamAudioTrackSource, MediaStreamVideoTrackSource, Mp4OutputFormat, Output,
+  Quality, StreamTarget, type VideoSample,
 } from 'mediabunny';
-import { claim, type Claim, createRecordingFile } from '../storage/footage.ts';
+import { type Claim, createRecordingFile, type RecordingFile } from '../storage/footage.ts';
 import { type AutoCutPlan, planAutoCut, type Sighting } from './autocut.ts';
 import { analysisSize, detectCurtain } from './curtain.ts';
 
@@ -11,7 +11,8 @@ export interface Recording {
   file: Blob;
   footage: Claim;
   plan: AutoCutPlan;
-  duration: number;
+  /** Why it ended before anybody wanted it to. */
+  problem: 'full' | 'broken' | null;
 }
 
 export interface RecorderOptions {
@@ -31,38 +32,30 @@ const MOST_PIXELS = 3840 * 2160;
 export class Recorder {
   readonly elapsed = signal(0);
   readonly paused = signal(false);
-  /** Rejects when recording breaks down on its own. */
+  /** Rejects when recording breaks down on its own. It should be stopped then, which saves what there is. */
   readonly failed: Promise<never>;
-
-  private readonly output: Output;
-  private readonly sources: (MediaStreamVideoTrackSource | MediaStreamAudioTrackSource)[];
-  private readonly finishFile: () => Promise<{ file: Blob; footage: Claim }>;
-  private readonly discardFile: () => Promise<unknown>;
-  private readonly looker: Looker | null;
+  problem: Recording['problem'] = null;
   /** When the page came back into view, in file time. Only set for a surface the page is not part of. */
   private returned: number | null = null;
-  private readonly tabOrWindow: boolean;
   private length = 0;
 
-  private constructor(parts: {
-    output: Output;
-    sources: Recorder['sources'];
-    finishFile: Recorder['finishFile'];
-    discardFile: Recorder['discardFile'];
-    looker: Looker | null;
-    tabOrWindow: boolean;
-  }) {
-    this.output = parts.output;
-    this.sources = parts.sources;
-    this.finishFile = parts.finishFile;
-    this.discardFile = parts.discardFile;
-    this.looker = parts.looker;
-    this.tabOrWindow = parts.tabOrWindow;
+  private constructor(
+    readonly file: RecordingFile,
+    private readonly output: Output,
+    private readonly sources: readonly (MediaStreamVideoTrackSource | MediaStreamAudioTrackSource)[],
+    private readonly looker: Looker | null,
+    private readonly tabOrWindow: boolean,
+  ) {
     // The library wants these promises to be handled from the start.
-    this.failed = Promise.race(this.sources.map((source) => source.errorPromise)) as Promise<never>;
-    this.failed.catch(() => undefined);
-    if (this.looker) document.addEventListener('visibilitychange', this.onVisibility);
+    this.failed = Promise.race([file.failed, ...sources.map((source) => source.errorPromise as Promise<never>)]);
+    this.failed.catch(this.note);
+    if (looker) document.addEventListener('visibilitychange', this.onVisibility);
   }
+
+  private readonly note = (error: unknown) => {
+    console.warn('The recording broke off', error);
+    this.problem ??= (error as DOMException).name === 'QuotaExceededError' ? 'full' : 'broken';
+  };
 
   static async start({ video, audio, frameRate, watch }: RecorderOptions): Promise<Recorder> {
     const { width = 1920, height = 1080, displaySurface } = video.getSettings();
@@ -70,15 +63,11 @@ export class Recorder {
     const size = { width: Math.round((width * shrink) / 2) * 2, height: Math.round((height * shrink) / 2) * 2 };
     const videoCodec = await getFirstEncodableVideoCodec(['avc', 'vp9', 'vp8', 'av1'], size);
     if (!videoCodec) throw new Error('This browser cannot encode video');
-    const mp4 = videoCodec === 'avc';
-    const audioCodec = audio && (await getFirstEncodableAudioCodec(mp4 ? ['aac', 'opus'] : ['opus']));
+    const audioCodec = audio && (await getFirstEncodableAudioCodec(['aac', 'opus']));
 
-    const stored = await createRecordingFile(mp4 ? 'mp4' : 'webm');
-    const memory = stored ? null : new BufferTarget();
-    const target = stored ? new StreamTarget(stored.writable, { chunked: true, chunkSize: 4 * 1024 * 1024 }) : memory!;
-    const format = mp4 ? new Mp4OutputFormat({ fastStart: false }) : new WebMOutputFormat();
-    const output = new Output({ format, target });
-    const type = mp4 ? 'video/mp4' : 'video/webm';
+    const file = await createRecordingFile();
+    // Written in pieces of a second. Each is complete in itself, so all but the last survives whatever happens.
+    const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'fragmented' }), target: new StreamTarget(file.writable) });
 
     // Assigned below. Frames only arrive after start(), when it is there.
     let recorder!: Recorder;
@@ -100,22 +89,20 @@ export class Recorder {
       { frameRate },
     );
     output.addVideoTrack(videoSource, { frameRate });
-    const sources: Recorder['sources'] = [videoSource];
+    const sources: (MediaStreamVideoTrackSource | MediaStreamAudioTrackSource)[] = [videoSource];
     if (audio && audioCodec) {
       const audioSource = new MediaStreamAudioTrackSource(audio, { codec: audioCodec, quality: new Quality({ bitrate: 160_000 }) });
       output.addAudioTrack(audioSource);
       sources.push(audioSource);
     }
 
-    recorder = new Recorder({
-      output, sources, looker,
-      tabOrWindow: watch && (displaySurface === 'browser' || displaySurface === 'window'),
-      finishFile: async () => stored
-        ? { file: (await stored.read()).slice(0, undefined, type), footage: stored }
-        : { file: new Blob([memory!.buffer!], { type }), footage: await claim() },
-      discardFile: async () => stored?.discard(),
-    });
-    await output.start();
+    recorder = new Recorder(file, output, sources, looker, watch && (displaySurface === 'browser' || displaySurface === 'window'));
+    try {
+      await output.start();
+    } catch (error) {
+      await recorder.cancel();
+      throw error;
+    }
     return recorder;
   }
 
@@ -141,15 +128,17 @@ export class Recorder {
     this.paused.value = false;
   }
 
-  async stop(): Promise<Recording> {
+  /** Null if nothing was recorded. */
+  async stop(): Promise<Recording | null> {
     document.removeEventListener('visibilitychange', this.onVisibility);
-    if (this.length === 0) {
+    // If this fails, what has been written so far is still good.
+    if (this.length > 0) await this.output.finalize().catch(this.note);
+    const file = this.length > 0 ? await this.file.read() : null;
+    if (!file) {
       await this.cancel();
-      throw new Error('Nothing was recorded');
+      return null;
     }
-    await this.output.finalize();
-    const duration = this.length;
-    return { ...(await this.finishFile()), duration, plan: this.plan(duration) };
+    return { file, footage: this.file, plan: this.plan(this.length), problem: this.problem };
   }
 
   private plan(duration: number): AutoCutPlan {
@@ -163,8 +152,8 @@ export class Recorder {
 
   async cancel(): Promise<void> {
     document.removeEventListener('visibilitychange', this.onVisibility);
-    await this.output.cancel().catch(() => undefined);
-    await this.discardFile().catch(() => undefined);
+    if (this.output.state !== 'finalized') await this.output.cancel().catch(() => undefined);
+    await this.file.discard();
   }
 }
 

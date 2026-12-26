@@ -1,8 +1,8 @@
 /**
  * What would be lost if the page were closed now. An export is something that runs, a file is something that was made
- * and is not saved yet.
+ * and is not saved yet. Homeless are projects that the browser has no room for.
  */
-export type Reason = 'recording' | 'export' | 'file' | 'unsaved';
+export type Reason = 'recording' | 'export' | 'file' | 'unsaved' | 'homeless';
 
 const reasons = new Set<Reason>();
 const ask = (event: BeforeUnloadEvent) => event.preventDefault();

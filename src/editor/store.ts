@@ -5,7 +5,7 @@ import { app } from '../i18n/app.ts';
 import type { MediaFile } from '../media/source.ts';
 import type { Interval } from '../recorder/autocut.ts';
 import { type Claim, keepFootage } from '../storage/footage.ts';
-import { loadProject, saveProject, tidy } from '../storage/projects.ts';
+import { isHomeless, loadProject, type SavedProject, saveProject, shelter, tidy } from '../storage/projects.ts';
 import { toast } from '../ui/toast.tsx';
 import { newProject, type HideKind, type MarkKind, type Project, type Ratio } from './project.ts';
 import { kept, outputDuration, segmentAt } from './timeline.ts';
@@ -106,12 +106,12 @@ export function rename(name: string): string {
   return clean;
 }
 
-/** Closes what is open. Its latest changes are saved, unless it is to be forgotten. */
+/** Closes what is open. Its latest changes are saved, unless it is about to be deleted. */
 export function closeDocument(keep = true) {
   const document = current.peek();
   if (!document) return;
   if (!keep) settle();
-  void flush().then(() => document.footage.release());
+  void flush().then(() => isHomeless(document.id) || document.footage.release());
   document.media.dispose();
   takePoster = null;
   current.value = null;
@@ -149,23 +149,23 @@ export async function flush(): Promise<void> {
 }
 
 async function save({ id, name, files, footage }: Document, project: Project, poster: Promise<Blob | null> | null, upTo: number) {
+  const saved: SavedProject = { id, name, savedAt: Date.now(), footage: footage.name, project, image: await poster };
   try {
+    saved.image ??= (await loadProject(id))?.image ?? null;
     await keepFootage(footage.name, files);
-    const image = (await poster) ?? (await loadProject(id))?.image ?? null;
-    await saveProject({ id, name, savedAt: Date.now(), footage: footage.name, project, image });
+    await saveProject(saved);
+    await tidy().catch((error: unknown) => console.warn(error));
   } catch (error) {
     // Storage may be off or full. The project then only lives as long as the page.
     console.warn('Could not save the project', error);
-    if (current.peek()?.id !== id || unsaved === id) return;
-    unsaved = id;
-    toast(app.peek().editor.notSaved, { tone: 'error', seconds: 15 });
-    return;
+    shelter({ saved, files, footage });
+    if (current.peek()?.id === id && !told.has(id)) toast(app.peek().editor.notSaved, { tone: 'error', seconds: 15 });
+    told.add(id);
   }
   if (upTo === changes) hold('unsaved', false);
-  await tidy().catch((error: unknown) => console.warn(error));
 }
-/** The project whose owner knows that it cannot be saved. */
-let unsaved: string | null = null;
+/** Projects whose owner knows that they cannot be saved. */
+const told = new Set<string>();
 
 /** Saves the project whenever it changes, a moment after the last change. */
 effect(() => {

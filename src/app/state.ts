@@ -12,6 +12,9 @@ export interface StartOptions {
   frameRate: 15 | 30 | 60;
 }
 export const startOptions = signal<StartOptions>({ systemAudio: false, microphone: false, frameRate: 30 });
+export function setOption<K extends keyof StartOptions>(key: K, value: StartOptions[K]) {
+  startOptions.value = { ...startOptions.peek(), [key]: value };
+}
 
 /** Small preferences that survive a reload. Storage can be off, in which case defaults apply every time. */
 export const prefs = {

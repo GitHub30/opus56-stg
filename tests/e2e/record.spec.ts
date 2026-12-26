@@ -186,6 +186,105 @@ test('records the camera and the microphone', async ({ page }) => {
   expect((await look(page, (await download(page)).bytes, 'video/mp4', [], [])).tone).not.toBeNull();
 });
 
+test('asks for the microphone where it can be seen, and before the countdown', async ({ page, context }) => {
+  await fakeScreen(page);
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    const { setFocusBehavior } = CaptureController.prototype;
+    CaptureController.prototype.setFocusBehavior = function (behavior) {
+      seen.push(behavior);
+      setFocusBehavior.call(this, behavior);
+    };
+    // Takes its time to answer, as people do.
+    const media = navigator.mediaDevices;
+    const getUserMedia = media.getUserMedia.bind(media);
+    media.getUserMedia = async (options) => {
+      if (options?.audio) await new Promise((resolve) => setTimeout(resolve, 1500));
+      return getUserMedia(options);
+    };
+  });
+  const behaviour = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen.splice(0));
+  const question = page.getByText('The browser is asking for the microphone.');
+  await page.goto('');
+  await page.getByLabel('Microphone').check();
+  await page.locator('.launcher__record').click();
+  await expect(question).toBeVisible();
+  await expect(page.locator('.rec-clock')).toBeVisible();
+  expect(await behaviour()).toEqual(['no-focus-change']);
+  await page.getByRole('button', { name: 'Discard' }).click();
+  // Once it is allowed, what is to be recorded comes to the front.
+  await context.grantPermissions(['microphone', 'camera']);
+  await page.locator('.launcher__record').click();
+  await expect(page.locator('.rec-clock')).toBeVisible();
+  expect(await behaviour()).toEqual(['focus-captured-surface']);
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await page.locator('.tile', { hasText: 'Camera' }).click();
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  await expect(question).toBeVisible();
+  await expect(page.locator('.camera__count')).toHaveText('3');
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test('the microphone can be switched on right where a recording starts', async ({ page }) => {
+    await page.addInitScript(() => Reflect.deleteProperty(MediaDevices.prototype, 'getDisplayMedia'));
+    await page.goto('');
+    await expect(page.locator('.launcher__record')).toBeHidden();
+    await page.locator('.tile', { hasText: 'Whiteboard' }).click();
+    await expect(page.getByLabel('Microphone')).not.toBeChecked();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.locator('.tile', { hasText: 'Camera' }).click();
+    await page.getByLabel('Microphone').check();
+    await page.getByRole('button', { name: 'Start recording' }).click();
+    await expect(page.locator('.rec-clock')).toContainText('0:01', { timeout: 8000 });
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Mute the preview' })).toBeVisible();
+  });
+});
+
+test('what was rubbed out stays blank on any paper, and the picture keeps its shape in any window', async ({ page }) => {
+  await page.goto('');
+  await page.locator('.tile', { hasText: 'Whiteboard' }).click();
+  const paper = page.locator('.board__paper');
+  const line = async (from: [number, number], to: [number, number]) => {
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(...to, { steps: 8 });
+    await page.mouse.up();
+  };
+  /** The colour on the screen, not in the canvas. */
+  const at = async (x: number, y: number) => {
+    const shot = (await page.screenshot({ clip: { x, y, width: 1, height: 1 } })).toString('base64');
+    return page.evaluate(async (shot) => {
+      const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(shot), (c) => c.charCodeAt(0))]));
+      const context = new OffscreenCanvas(1, 1).getContext('2d')!;
+      context.drawImage(picture, 0, 0);
+      return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)].join();
+    }, shot);
+  };
+  await page.getByRole('button', { name: 'Thick', exact: true }).click();
+  await line([200, 200], [1000, 200]);
+  await page.getByRole('button', { name: 'Eraser' }).click();
+  await line([600, 100], [600, 300]);
+  expect(await at(400, 200)).toBe('20,20,20');
+  expect(await at(600, 200)).toBe('255,255,255');
+  await page.getByRole('button', { name: 'Dark board' }).click();
+  await expect.poll(() => at(400, 200)).toBe('255,255,255');
+  expect(await at(600, 200)).toBe('21,25,26');
+  // Drawing ends up under the pen, whatever has become of the window.
+  await page.getByRole('button', { name: 'Eraser' }).click();
+  for (const [width, height] of [[700, 800], [1280, 420]]) {
+    await page.setViewportSize({ width, height });
+    await page.getByRole('button', { name: 'Clear' }).click();
+    const box = (await paper.boundingBox())!;
+    const [x, y] = [Math.round(box.x + box.width / 2), Math.round(box.y + box.height * 0.6)];
+    await line([x - 60, y], [x + 60, y]);
+    expect(await at(x + 30, y), `${width}×${height}`).toBe('255,255,255');
+    expect(await at(x + 30, y + 16), `${width}×${height}`).toBe('21,25,26');
+  }
+});
+
 test('records the whiteboard, and only while something is drawn', async ({ page }) => {
   await page.goto('');
   await page.locator('.tile', { hasText: 'Whiteboard' }).click();
