@@ -40,6 +40,8 @@
 :root[data-theme='light'] { color-scheme: light; }
 :root[data-theme='dark'] { color-scheme: dark; }
 :root:lang(ja) { line-height: 1.8; }
+/* Short texts break between phrases, not within words. */
+:root:lang(ja) :is(h1, h2, h3, button, .btn, label, legend, summary, dt, th) { word-break: auto-phrase; }
 :root:lang(zh) { font-family: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif; line-height: 1.75; }
 :root:lang(ko) { font-family: system-ui, -apple-system, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif; word-break: keep-all; }
 

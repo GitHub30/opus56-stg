@@ -86,7 +86,7 @@ export const app: AppMessages = {
       broken: '이 파일을 읽을 수 없습니다. 손상되었을 수 있습니다.',
     },
     resumeFailed: '지난 작업을 열 수 없습니다. 브라우저의 저장 공간이 비워졌을 수 있습니다.',
-    tools: { cut: '컷', crop: '자르기', hide: '가리기', mark: '표시', speed: '속도', ai: 'AI' },
+    tools: { cut: '자르기', crop: '크롭', hide: '가리기', mark: '표시', speed: '속도', ai: 'AI' },
     kinds: { mosaic: '모자이크', blur: '흐림', fill: '단색', text: '글자', arrow: '화살표', frame: '테두리', spotlight: '스포트라이트' },
     sizes: { mosaic: '입자 크기', blur: '강도', text: '크기', arrow: '굵기', frame: '굵기', spotlight: '주변 어둡기' },
     cut: {
@@ -104,7 +104,7 @@ export const app: AppMessages = {
       why: { app: 'KurokoRec이 찍힘', idle: '움직임 없음', ai: 'AI 제안', manual: '직접 잘라냄' },
     },
     crop: {
-      area: '자르기 영역. 화살표 키로 옮기고 Shift와 화살표 키로 크기를 바꿉니다.',
+      area: '크롭 영역. 화살표 키로 옮기고 Shift와 화살표 키로 크기를 바꿉니다.',
       ratio: '모양',
       free: '자유',
       source: '전체 화면',
@@ -116,7 +116,7 @@ export const app: AppMessages = {
       orientation: '방향',
       turn: '회전',
       flip: '좌우 반전',
-      reset: '자르기 취소',
+      reset: '크롭 취소',
     },
     hide: {
       kind: '가리는 방법',
@@ -319,7 +319,7 @@ export const app: AppMessages = {
     attempts: (count) => `찾아낸 과정(${count}번 시도)`,
     again: '설정 바꾸기',
     problems: {
-      'too-big': '가장 작게 만들어도 제한을 넘습니다. 길이를 줄이거나, 화면을 자르거나, 제한을 높여 주세요.',
+      'too-big': '가장 작게 만들어도 제한을 넘습니다. 길이를 줄이거나, 화면을 크롭하거나, 제한을 높여 주세요.',
       encoder: '이 브라우저에서는 이 형식을 만들 수 없습니다. 다른 형식을 선택해 주세요.',
       broken: '내보내는 중 문제가 생겼습니다. 편집 내용은 남아 있으니 다시 시도할 수 있습니다.',
     },

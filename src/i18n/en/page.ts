@@ -2,7 +2,7 @@ export const page = {
   meta: {
     title: 'KurokoRec: screen recorder and GIF maker for GitHub',
     description:
-      'Record your screen in the browser, trim, crop and blur it, then export a GIF or MP4 just under the upload limit. The recorder cuts itself out. Nothing is uploaded.',
+      'Record your screen in the browser, trim, crop and blur it, then export a GIF or MP4 just under the upload limit. The recorder cuts itself out. Free, no upload needed.',
     imageAlt: 'KurokoRec, the screen recorder that stays out of the picture',
   },
   a11y: {
@@ -16,7 +16,7 @@ export const page = {
   hero: {
     title: 'The screen recorder that stays out of the picture',
     lead:
-      'Record your screen in the browser, tidy it up, and export a GIF or video that lands just under the upload limit. KurokoRec cuts itself out of the footage, and the recording never leaves your device.',
+      'Record your screen in the browser, tidy it up, and export a GIF or video that lands just under the upload limit. KurokoRec cuts itself out of the footage, and nothing leaves your device unless you ask the AI for help.',
   },
   start: {
     title: 'Start here',
@@ -55,7 +55,7 @@ export const page = {
   limits: {
     title: 'Uses the whole upload limit, never goes over it',
     body:
-      'Choose where you will post. KurokoRec tries palettes, compression levels and sizes, weighs the real file each time, and keeps the best result that still fits.',
+      'Choose where you will post. KurokoRec adjusts quality, frame rate and picture size, weighs the real file each time, and keeps the best result that still fits.',
     service: 'Service',
     image: 'GIF and images',
     video: 'Video',
@@ -70,7 +70,7 @@ export const page = {
       ['Cut and trim', 'Split, remove, speed up and restore on one timeline. The original is never changed.'],
       ['Crop and rotate', 'Free or fixed ratios, flips, and exact pixel sizes.'],
       ['Hide private details', 'Mosaic, blur or a solid box, for the whole clip or a few seconds. It can follow the spot it covers while the page scrolls.'],
-      ['Point things out', 'Text, arrows and frames that appear exactly when you want them.'],
+      ['Point things out', 'Text, arrows, frames and a spotlight that appear exactly when you want them.'],
       ['Skip the boring parts', 'Find stretches where nothing moves, then remove them or play them faster.'],
       ['Change your mind', 'Undo everything. Your last project is kept in this browser.'],
     ],
@@ -88,12 +88,12 @@ export const page = {
     title: 'AI helps when you ask it to',
     body: 'Gemini can take over the fiddly parts. It stays off until you use it.',
     items: [
-      ['Find what should be hidden', 'It marks email addresses, keys, names and faces. You decide what stays covered.'],
+      ['Find what should be hidden', 'It covers email addresses, keys, names and faces, even while they move. This one needs your own key.'],
       ['Edit by describing it', '“Cut the part where nothing happens and make it a square” becomes edits you can undo.'],
-      ['Write the words', 'Step captions, a file name, alt text and Markdown for your post.'],
+      ['Write the words', 'Step captions, a title, a file name, a summary and alt text for your post.'],
     ],
     note:
-      'Works without a key through a free relay to Gemini 3.5 Flash Lite, or with your own GEMINI_API_KEY, which stays in your browser. Before anything is sent, you see the exact still frames that would go to Google.',
+      'Works without a key through a free relay to Gemini 3.5 Flash Lite, or with your own GEMINI_API_KEY, which stays in your browser. Before anything is sent, you see the exact still frames that would go to Google. In the free mode Google may use them to improve its products. That mode is not available in the EEA, Switzerland and the UK. The AI features are for people aged 18 and over.',
   },
   compare: {
     title: 'KurokoRec or ScreenToGif?',
@@ -115,7 +115,7 @@ export const page = {
       ['Does KurokoRec show up in my recording?',
         'No. The recorder recognises its own page in the footage and cuts those moments automatically. If its window stays visible the whole time, that area is covered instead. You can undo both.'],
       ['Are my recordings uploaded?',
-        'No. Recording, editing and encoding all run inside your browser. Only the AI features send anything: the still frames shown in the confirmation go to Google’s Gemini API.'],
+        'No. Recording, editing and encoding all run inside your browser. Only the AI features send anything: the still frames shown in the confirmation go to Google’s Gemini API, in the free mode through a relay that keeps nothing.'],
       ['How large can a GIF be on GitHub?',
         '10 MB. The same limit applies to videos in repositories on a free plan, and 100 MB in repositories on a paid plan. The GitHub preset stays just under 10 MB.'],
       ['How large can an image be on Qiita?',
@@ -124,6 +124,8 @@ export const page = {
         'Use MP4 where the service plays it: the same clip is several times smaller and keeps all colours. Use a GIF where only images are allowed, or when it should loop and play by itself.'],
       ['Which browsers work?',
         'Recording works in current versions of Chrome, Edge, Firefox and Safari on a computer. Chrome and Edge can also save straight to a folder you choose. On phones and tablets you can open and edit existing files.'],
+      ['Why is the export fast?',
+        'The pixel work runs in WebAssembly, written in Rust, and is spread over several Web Workers. Where it is faster, WebGPU lets the graphics card do the drawing.'],
       ['Does it work offline?',
         'Yes. After the first visit everything except the AI features works without a connection. You can install it as an app that opens in full screen.'],
       ['Where is my Gemini API key kept?',

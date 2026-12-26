@@ -5,13 +5,14 @@ export function llmsIndex({ messages, LOCALES, LOCALE_INFO, root }) {
   const t = messages.en;
   return `# KurokoRec
 
-> KurokoRec (クロコレック) is a free web app that records the screen, edits the recording and exports a GIF or video just under an upload limit. It removes its own window from the footage automatically. Everything runs in the browser; recordings are not uploaded.
+> KurokoRec (クロコレック) is a free web app that records the screen, edits the recording and exports a GIF or video just under an upload limit. It removes its own window from the footage automatically. Recording, editing and encoding run in the browser; only the optional AI features send anything, and only the still frames the user has confirmed.
 
 - Type: browser app and installable PWA, no account, no installation
 - Input: screen, camera, whiteboard, or an existing video, GIF or set of images
 - Output: GIF, MP4, WebM, animated WebP, APNG
 - Size targets: GitHub, Qiita, Zenn, X, Discord, Notion, or any number of megabytes
-- Optional AI: Gemini 3.5 Flash Lite without a key, or any Gemini model with your own GEMINI_API_KEY
+- Optional AI: Gemini 3.5 Flash Lite without a key (not in the EEA, Switzerland and the UK), or with the user's own GEMINI_API_KEY. For adults
+- Under the hood: WebCodecs, WebAssembly written in Rust, Web Workers, WebGPU where it is faster
 - Licence: MIT, source at https://github.com/GitHub30/opus56-stg
 
 ## Pages

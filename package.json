@@ -6,7 +6,7 @@
   "description": "Record your screen in the browser, edit it, and export a GIF or video that fits the upload limit. The recorder cuts itself out of the footage.",
   "license": "MIT",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.18"
   },
   "scripts": {
     "dev": "vite",

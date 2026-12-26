@@ -54,6 +54,8 @@ interface Drag {
   startY: number;
   rect: Rect;
   moved: boolean;
+  /** Just drawn, and the button is still down. */
+  fresh?: boolean;
 }
 
 /** Smallest overlay, in CSS pixels on the stage. */
@@ -118,6 +120,13 @@ export function Stage({ player, media, ratio }: {
     };
   };
 
+  /** The size at which a short word fills the box that was drawn for it. */
+  const textSize = (rect: Rect) => {
+    const unit = Math.max(view.height, view.width * 0.45) / 100;
+    const letters = Math.min((rect.h * turned.height) / 1.75, (rect.w * turned.width) / 4.8);
+    return clamp(Math.round((letters / unit - 2.2) / 0.9), 1, 10);
+  };
+
   const down = (event: TargetedPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || !event.isPrimary) return;
     const element = event.target as HTMLElement;
@@ -164,6 +173,7 @@ export function Stage({ player, media, ratio }: {
     if (now.id === null) {
       const kind = active as 'hide' | 'mark';
       now.id = addOverlay(kind, { x: now.startX, y: now.startY, w: dx, h: dy }, time, media.duration);
+      now.fresh = true;
     }
     const overlay = project.peek().overlays.find((o) => o.id === now.id);
     if (!overlay) return;
@@ -171,7 +181,8 @@ export function Stage({ player, media, ratio }: {
       const { x, y, w, h } = now.rect;
       const rect = now.handle === 'to' ? { x, y, w: w + dx, h: h + dy } : { x: x + dx, y: y + dy, w: w - dx, h: h - dy };
       const shown = overlay.kind === 'arrow' ? rect : upright(rect);
-      change(overlay.id, overlay.kind === 'arrow' ? shown : { ...shown, w: Math.max(shown.w, least.w), h: Math.max(shown.h, least.h) }, 'place');
+      const size = now.fresh && overlay.kind === 'text' ? { size: textSize(shown) } : {};
+      change(overlay.id, overlay.kind === 'arrow' ? shown : { ...shown, w: Math.max(shown.w, least.w), h: Math.max(shown.h, least.h), ...size }, 'place');
     } else if (overlay.kind === 'arrow' || overlay.path) {
       const { x, y } = now.rect;
       if (now.handle === 'move') change(overlay.id, { x: x + dx, y: y + dy }, 'place');

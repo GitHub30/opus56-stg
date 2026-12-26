@@ -4,7 +4,7 @@ export const page: PageMessages = {
   meta: {
     title: 'KurokoRec: quay màn hình và tạo GIF vừa khít giới hạn tải lên',
     description:
-      'Quay màn hình ngay trong trình duyệt, cắt, xén, làm mờ rồi xuất GIF hoặc MP4 vừa dưới giới hạn của GitHub hay Qiita. Ứng dụng tự cắt chính nó khỏi video. Không tải lên, miễn phí.',
+      'Quay màn hình ngay trong trình duyệt, cắt, xén, làm mờ rồi xuất GIF hoặc MP4 vừa dưới giới hạn của GitHub hay Qiita. Ứng dụng tự cắt chính nó khỏi video. Miễn phí, không cần tải lên.',
     imageAlt: 'KurokoRec, trình quay màn hình không bao giờ lọt vào khung hình',
   },
   a11y: {
@@ -16,9 +16,9 @@ export const page: PageMessages = {
     close: 'Đóng',
   },
   hero: {
-    title: 'Trình quay màn hình không lọt vào khung hình',
+    title: 'Trình quay màn\u00a0hình không lọt vào khung\u00a0hình',
     lead:
-      'Quay màn hình trong trình duyệt, chỉnh sửa cho gọn, rồi xuất GIF hoặc video vừa dưới giới hạn tải lên. KurokoRec tự cắt mình khỏi đoạn quay, và bản ghi không rời khỏi thiết bị của bạn.',
+      'Quay màn hình trong trình duyệt, chỉnh sửa cho gọn, rồi xuất GIF hoặc video vừa dưới giới hạn tải lên. KurokoRec tự cắt mình khỏi đoạn quay, và không có gì rời khỏi thiết bị của bạn trừ khi bạn nhờ AI giúp.',
   },
   start: {
     title: 'Bắt đầu',
@@ -56,7 +56,7 @@ export const page: PageMessages = {
   },
   limits: {
     title: 'Dùng hết giới hạn tải lên, không bao giờ vượt quá',
-    body: 'Chỉ cần chọn nơi đăng. KurokoRec thử nhiều bảng màu, mức nén và kích thước, cân tệp thật sau mỗi lần thử, rồi giữ lại kết quả đẹp nhất còn vừa giới hạn.',
+    body: 'Chỉ cần chọn nơi đăng. KurokoRec điều chỉnh chất lượng, tốc độ khung hình và kích thước hình, cân tệp thật sau mỗi lần thử, rồi giữ lại kết quả đẹp nhất còn vừa giới hạn.',
     service: 'Dịch vụ',
     image: 'GIF và hình ảnh',
     video: 'Video',
@@ -70,8 +70,8 @@ export const page: PageMessages = {
     items: [
       ['Cắt và xén', 'Tách, xóa, đổi tốc độ và khôi phục trên một dòng thời gian. Bản gốc không bao giờ bị thay đổi.'],
       ['Cắt khung và xoay', 'Tỷ lệ tự do hoặc cố định, lật hình và kích thước chính xác từng pixel.'],
-      ['Che thông tin riêng tư', 'Khảm, làm mờ hoặc ô đặc, cho cả đoạn hay chỉ vài giây. Có thể bám theo chỗ cần che khi trang cuộn.'],
-      ['Chỉ ra điểm quan trọng', 'Chữ, mũi tên và khung hiện đúng lúc bạn muốn.'],
+      ['Che thông tin riêng tư', 'Khảm ô, làm mờ hoặc tô kín, cho cả đoạn hay chỉ vài giây. Có thể bám theo chỗ cần che khi trang cuộn.'],
+      ['Chỉ ra điểm quan trọng', 'Chữ, mũi tên, khung và đèn rọi hiện đúng lúc bạn muốn.'],
       ['Bỏ qua đoạn nhàm chán', 'Tìm những đoạn không có gì chuyển động, rồi xóa hoặc phát nhanh hơn.'],
       ['Đổi ý thoải mái', 'Hoàn tác được mọi thao tác. Dự án gần nhất được giữ trong trình duyệt này.'],
     ],
@@ -89,12 +89,12 @@ export const page: PageMessages = {
     title: 'AI chỉ giúp khi bạn cần',
     body: 'Gemini có thể lo phần việc tỉ mỉ. Nó không chạy cho đến khi bạn dùng.',
     items: [
-      ['Tìm thứ cần che', 'Đánh dấu địa chỉ email, khóa, tên và khuôn mặt. Che hay không là do bạn quyết định.'],
+      ['Tìm thứ cần che', 'Che địa chỉ email, khóa, tên và khuôn mặt, kể cả khi chúng di chuyển. Riêng tính năng này cần khóa của bạn.'],
       ['Chỉnh sửa bằng lời', '“Cắt đoạn không có gì xảy ra và làm thành hình vuông” trở thành các chỉnh sửa có thể hoàn tác.'],
-      ['Viết giúp bạn', 'Phụ đề từng bước, tên tệp, văn bản thay thế và Markdown để đăng.'],
+      ['Viết giúp bạn', 'Phụ đề từng bước, tiêu đề, tên tệp, tóm tắt và văn bản thay thế cho bài đăng.'],
     ],
     note:
-      'Không cần khóa: ứng dụng dùng Gemini 3.5 Flash Lite qua máy chủ trung gian miễn phí. Bạn cũng có thể dùng GEMINI_API_KEY của mình, khóa chỉ nằm trong trình duyệt. Trước khi gửi, bạn thấy chính xác những ảnh tĩnh sẽ được gửi đến Google.',
+      'Không cần khóa: ứng dụng dùng Gemini 3.5 Flash Lite qua máy chủ trung gian miễn phí. Bạn cũng có thể dùng GEMINI_API_KEY của mình, khóa chỉ nằm trong trình duyệt. Trước khi gửi, bạn thấy chính xác những ảnh tĩnh sẽ được gửi đến Google. Ở chế độ miễn phí, Google có thể dùng chúng để cải thiện sản phẩm. Chế độ này không dùng được ở Khu vực Kinh tế châu Âu, Thụy Sĩ và Vương quốc Anh. Tính năng AI dành cho người từ 18 tuổi trở lên.',
   },
   compare: {
     title: 'KurokoRec hay ScreenToGif?',
@@ -113,10 +113,10 @@ export const page: PageMessages = {
   faq: {
     title: 'Câu hỏi thường gặp',
     items: [
-      ['KurokoRec có xuất hiện trong bản ghi không?',
+      ['KurokoRec có xuất hiện trong bản quay không?',
         'Không. Trình quay nhận ra trang của chính nó trong hình và tự động cắt những khoảnh khắc đó. Nếu cửa sổ luôn hiện, vùng đó sẽ được che. Cả hai đều hoàn tác được.'],
-      ['Bản ghi của tôi có bị tải lên không?',
-        'Không. Việc quay, chỉnh sửa và mã hóa đều chạy trong trình duyệt. Chỉ tính năng AI mới gửi dữ liệu: những ảnh tĩnh hiển thị ở bước xác nhận được gửi đến Gemini API của Google.'],
+      ['Bản quay của tôi có bị tải lên không?',
+        'Không. Việc quay, chỉnh sửa và mã hóa đều chạy trong trình duyệt. Chỉ tính năng AI mới gửi dữ liệu: những ảnh tĩnh hiển thị ở bước xác nhận được gửi đến Gemini API của Google; ở chế độ miễn phí, chúng đi qua một máy chủ trung gian không lưu lại gì.'],
       ['GIF trên GitHub được tối đa bao nhiêu MB?',
         '10 MB. Video trong kho lưu trữ gói miễn phí cũng là 10 MB, và 100 MB với gói trả phí. Thiết lập GitHub giữ tệp ngay dưới 10 MB.'],
       ['Ảnh trên Qiita được tối đa bao nhiêu MB?',
@@ -125,6 +125,8 @@ export const page: PageMessages = {
         'Dùng MP4 ở nơi phát được video: cùng nội dung nhưng nhỏ hơn nhiều lần và giữ nguyên màu. Dùng GIF ở nơi chỉ nhận ảnh, hoặc khi cần tự lặp lại.'],
       ['Trình duyệt nào dùng được?',
         'Quay được trên phiên bản mới của Chrome, Edge, Firefox và Safari trên máy tính. Chrome và Edge còn lưu thẳng vào thư mục bạn chọn. Trên điện thoại và máy tính bảng, bạn có thể mở và sửa tệp có sẵn.'],
+      ['Vì sao xuất tệp nhanh?',
+        'Phần xử lý điểm ảnh chạy bằng WebAssembly viết bằng Rust và được chia cho nhiều Web Worker. Ở nơi nhanh hơn, WebGPU giao việc vẽ cho card đồ họa.'],
       ['Có dùng ngoại tuyến được không?',
         'Có. Sau lần truy cập đầu tiên, mọi thứ trừ tính năng AI đều chạy không cần mạng. Bạn có thể cài như ứng dụng để mở toàn màn hình.'],
       ['Khóa Gemini API của tôi được lưu ở đâu?',

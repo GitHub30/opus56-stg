@@ -288,7 +288,7 @@ export function Timeline({ player, media }: { player: Player; media: MediaFile }
             <div class="tl__ruler" data-ruler="" aria-hidden="true">
               {ticks.times.map((time) => (
                 // The last one has no room for its label.
-                <span key={time} style={`left:${percent(time)}`}>{(duration - time) * perSecond > 34 && clock(time, ticks.step < 1 ? 1 : 0)}</span>
+                <span key={time} style={`left:${percent(time)}`}>{(duration - time) * perSecond > 40 && clock(time, ticks.step < 1 ? 1 : 0)}</span>
               ))}
             </div>
             {curve && <Activity values={curve.values} rate={curve.rate} duration={duration} />}
