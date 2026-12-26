@@ -68,12 +68,29 @@ export function liveliest(starts: readonly number[]): number {
   return Math.max(LEAST_RATE, usual.length / usual.reduce((sum, gap) => sum + gap, 0));
 }
 
+/**
+ * WebKit on Linux converts the frames of all videos in one place, and gives threads that draw at the same time each
+ * other's pictures (seen in WebKitGTK 2.52). Safari has other code for this.
+ */
+const MIXES_UP = ['AppleWebKit', 'Linux'].every((word) => navigator.userAgent.includes(word)) && !navigator.userAgent.includes('Chrom');
+
+/** Does something while no other thread does. */
+async function alone<T>(work: () => T): Promise<T> {
+  try {
+    return await navigator.locks.request('frame', work);
+  } catch {
+    // Without any storage there are no locks either.
+    return work();
+  }
+}
+
 /** Frames at the beginning of a video that tell how many there are per second. */
 const FRAMES_TO_COUNT = 1000;
 
 class VideoFile implements MediaFile {
   readonly audio: MediaFile['audio'];
   private readonly sink: VideoSampleSink;
+  private copier: OffscreenCanvasRenderingContext2D | null = null;
 
   private constructor(
     private readonly input: Input,
@@ -115,17 +132,22 @@ class VideoFile implements MediaFile {
     }
   }
 
-  private wrap(sample: VideoSample): Frame {
-    return {
-      time: Math.max(0, sample.timestamp - this.offset),
-      duration: sample.duration,
-      draw: (context, width, height) => sample.draw(context, 0, 0, width, height),
-      close: () => sample.close(),
-    };
+  private async wrap(sample: VideoSample): Promise<Frame> {
+    const { duration } = sample;
+    const time = Math.max(0, sample.timestamp - this.offset);
+    if (!MIXES_UP) return { time, duration, draw: (context, width, height) => sample.draw(context, 0, 0, width, height), close: () => sample.close() };
+    const { width, height } = this;
+    const copier = (this.copier ??= new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true, alpha: false })!);
+    const image = await alone(() => {
+      sample.draw(copier, 0, 0, width, height);
+      return copier.canvas.transferToImageBitmap();
+    });
+    sample.close();
+    return { time, duration, draw: (context, w, h) => context.drawImage(image, 0, 0, w, h), close: () => image.close() };
   }
 
   async *frames(from = 0, to = Infinity): AsyncGenerator<Frame, void, unknown> {
-    for await (const sample of this.sink.samples(from + this.offset + HAIR, to + this.offset)) yield this.wrap(sample);
+    for await (const sample of this.sink.samples(from + this.offset + HAIR, to + this.offset)) yield await this.wrap(sample);
   }
 
   async *framesAt(times: Iterable<number>): AsyncGenerator<Frame | null, void, unknown> {
@@ -133,7 +155,7 @@ class VideoFile implements MediaFile {
     const shifted = (function* () {
       for (const time of times) yield time + offset + HAIR;
     })();
-    for await (const sample of this.sink.samplesAtTimestamps(shifted)) yield sample && this.wrap(sample);
+    for await (const sample of this.sink.samplesAtTimestamps(shifted)) yield sample && (await this.wrap(sample));
   }
 
   async frameAt(time: number): Promise<Frame | null> {

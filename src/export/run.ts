@@ -54,7 +54,7 @@ export class ExportRun {
     };
     const workers = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
     // Every one of these has a decoder and a canvas of its own.
-    const drawers = mixesUpFrames() ? 1 : Math.min(workers, touch() ? 2 : 4);
+    const drawers = Math.min(workers, touch() ? 2 : 4);
     this.worker.postMessage({ type: 'start', files, project, settings, memory: spareMemory(), workers, drawers, drawing: drawing() } satisfies ExportRequest);
   }
 
@@ -76,15 +76,6 @@ export class ExportRun {
     this.worker.terminate();
     this.staff.dismiss();
   }
-}
-
-/**
- * WebKit on Linux gives workers that draw video frames at the same time each other's pictures. It converts them in one
- * place for all of them (seen in WebKitGTK 2.52). Safari has other code for this.
- */
-function mixesUpFrames() {
-  const { userAgent } = navigator;
-  return userAgent.includes('AppleWebKit') && userAgent.includes('Linux') && !userAgent.includes('Chrom');
 }
 
 /** The formats this browser can make. */

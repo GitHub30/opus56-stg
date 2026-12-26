@@ -121,6 +121,41 @@ for (const format of ['GIF', 'WebP', 'APNG'] as const) {
   });
 }
 
+test.describe('in WebKit on Linux', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15' });
+  test('threads take turns with drawing video frames, or they would get each other\'s pictures', async ({ page }) => {
+    const strict = `{
+      let alone = false;
+      const { request } = LockManager.prototype;
+      LockManager.prototype.request = function (name, ...rest) {
+        const work = rest.pop();
+        return request.call(this, name, ...rest, (lock) => {
+          alone = name === 'frame';
+          try { return work(lock); } finally { alone = false; }
+        });
+      };
+      for (const { prototype } of [globalThis.CanvasRenderingContext2D, OffscreenCanvasRenderingContext2D].filter(Boolean)) {
+        const { drawImage } = prototype;
+        prototype.drawImage = function (image, ...where) {
+          if (image instanceof VideoFrame && !alone) throw new Error('Another thread may be drawing');
+          drawImage.call(this, image, ...where);
+        };
+      }
+    }`;
+    await page.addInitScript(strict);
+    await page.route('**/*.worker-*.js', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: strict + (await response.text()) });
+    });
+    await openClip(page, 'orders.mp4');
+    await makeFile(page, { format: 'MP4' });
+    for (const { time, mean, worst } of await compare(page, (await download(page)).bytes, TYPES.MP4, 'orders.mp4', [0.5, 1.9, 5.5, 7.43, 8.7])) {
+      expect(mean, `at ${time} s`).toBeLessThan(2);
+      expect(worst, `at ${time} s`).toBeLessThan(20);
+    }
+  });
+});
+
 test('thin lines are all there in a smaller picture, and none is darker than another', async ({ page }) => {
   /** How dark each line is, 1 being as much as there should be. In the clip they are black, a pixel wide and 16 pixels apart. */
   const darkness = (row: number[]) => {
