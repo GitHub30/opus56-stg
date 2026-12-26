@@ -1,0 +1,82 @@
+/* Tokens. The three brand colours are those of the striped curtain of a kabuki stage. */
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#f4f5f4, #101312);
+  --surface: light-dark(#ffffff, #181c1a);
+  --raised: light-dark(#ffffff, #212624);
+  --sunken: light-dark(#e9ebea, #0b0d0c);
+  --line: light-dark(#d9dcda, #2e3532);
+  --line-strong: light-dark(#868d89, #6c7671);
+  --ink: light-dark(#161817, #eef1ef);
+  --muted: light-dark(#575e5b, #9aa39f);
+
+  --accent: light-dark(#c9421a, #ff7a4d);
+  --accent-hover: light-dark(#b23813, #ff8f68);
+  --on-accent: light-dark(#ffffff, #1c0c05);
+  --accent-text: light-dark(#b53a14, #ff8f68);
+  --accent-soft: light-dark(#fbe9e2, #38211a);
+  --good: light-dark(#0c6b53, #4fc9a4);
+  --good-soft: light-dark(#dff1eb, #15312a);
+  --danger: light-dark(#b3261e, #ff8a80);
+
+  --curtain-ink: #141414;
+  --curtain-persimmon: #f0642d;
+  --curtain-moss: #007a55;
+
+  --radius: 10px;
+  --radius-large: 18px;
+  --shadow: 0 1px 2px light-dark(rgb(20 24 22 / 6%), rgb(0 0 0 / 40%)), 0 12px 32px -12px light-dark(rgb(20 24 22 / 18%), rgb(0 0 0 / 60%));
+  --page: 1180px;
+  --gutter: clamp(16px, 4vw, 40px);
+  --bar: 60px;
+
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', sans-serif;
+  font-size: 100%;
+  line-height: 1.65;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+:root:lang(ja) { line-height: 1.8; }
+:root:lang(zh) { font-family: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif; line-height: 1.75; }
+:root:lang(ko) { font-family: system-ui, -apple-system, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif; word-break: keep-all; }
+
+*, ::before, ::after { box-sizing: border-box; }
+* { margin: 0; }
+html { background: var(--bg); color: var(--ink); scroll-padding-top: calc(var(--bar) + 16px); }
+body { min-height: 100dvh; overflow-wrap: break-word; -webkit-tap-highlight-color: transparent; }
+img, svg, video, canvas { display: block; max-width: 100%; }
+button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; text-align: start; }
+button:disabled { cursor: not-allowed; }
+ul, ol, dl, dd { padding: 0; }
+ul, ol { list-style: none; }
+a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: from-font; }
+h1, h2, h3 { line-height: 1.2; text-wrap: balance; }
+p { text-wrap: pretty; }
+:lang(ja) :is(h1, h2, h3, strong, dt) { word-break: auto-phrase; }
+[hidden] { display: none !important; }
+
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.muted { color: var(--muted); }
+.fine { color: var(--muted); font-size: 0.875rem; }
+.only-dark { display: none; }
+:root[data-theme='dark'] .only-dark { display: contents; }
+:root[data-theme='dark'] .only-light { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .only-dark { display: contents; }
+  :root:not([data-theme='light']) .only-light { display: none; }
+}
+/* Set by a script in the head, before the first paint. */
+.lacks-capture { display: none; }
+[data-no-capture] .lacks-capture { display: block; }
+[data-no-capture] .needs-capture { display: none; }
+@media (hover: none) { .needs-mouse { display: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
