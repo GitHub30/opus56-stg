@@ -137,6 +137,39 @@ test.describe('without scripts', () => {
   });
 });
 
+test('with reduced motion nothing moves by itself', async ({ page }) => {
+  const moving = () => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
+  await page.goto('');
+  expect(await moving()).toBeGreaterThan(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(moving).toBe(0);
+});
+
+test('devices that cannot record the screen get what works there', async ({ page }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(MediaDevices.prototype, 'getDisplayMedia'));
+  await page.goto('');
+  await expect(page.locator('.launcher__record')).toBeHidden();
+  await expect(page.locator('.launcher__note')).toBeVisible();
+  await page.setInputFiles('input[type=file]', media('quarters.webm'));
+  await expect(page.locator('.tl__track')).toBeVisible();
+});
+
+test('the app can be installed when the browser offers it', async ({ page }) => {
+  await page.goto('');
+  const button = page.getByRole('button', { name: 'Install app' });
+  await expect(button).toHaveCount(0);
+  const asked = await page.evaluateHandle(() => {
+    const times: number[] = [];
+    const prompt = async () => void times.push(performance.now());
+    dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt }));
+    return times;
+  });
+  await button.click();
+  expect(await asked.evaluate((times) => times.length)).toBe(1);
+  // An offer can only be used once.
+  await expect(button).toHaveCount(0);
+});
+
 test.describe('files that cannot be opened', () => {
   test.use({ allowed: [/unsupported|broken|empty/] });
   test('are turned down kindly', async ({ page }) => {

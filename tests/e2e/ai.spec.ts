@@ -181,6 +181,30 @@ test.describe('with a key of one’s own', () => {
     expect((await stores())[0]).toContain(KEY);
   });
 
+  test('nothing is exported before covers are fastened, and stopping that is pointed out', async ({ page }) => {
+    // Holds back the search for where things go, which otherwise takes a fraction of a second.
+    await page.addInitScript(() => {
+      const send = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (this: Worker, message: { type?: string }, ...rest: []) {
+        if (message?.type !== 'track') send.call(this, message, ...rest);
+      };
+    });
+    await gemini(page, (time) => (time < 6.7 ? { kind: 'email', box_2d: [737, 467, 768, 620] } : null));
+    await openClip(page, 'orders.mp4');
+    await enterKey(page, KEY);
+    await page.getByRole('button', { name: 'Find private data' }).click();
+    await consent(page).getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.locator('.answer')).toContainText('1 area is covered');
+    await page.locator('.studio__export').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('Covers are still being fastened to what moves')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Export', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await page.locator('.answer__buttons').getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('alert')).toContainText('covers may slip off things that move');
+    await makeFile(page, { format: 'GIF' });
+  });
+
   test('private data stays covered while the page scrolls', async ({ page }) => {
     // An address in the list. The list scrolls by 184.5 px at about seven seconds, and nobody says where it is meanwhile.
     const [WIDTH, HEIGHT, LEFT, RIGHT, TOP, BOTTOM, SCROLL] = [1280, 800, 598, 794, 590, 614, 184.5];

@@ -85,16 +85,23 @@ test('sound can be left out', async ({ page }) => {
   expect((await look(page, (await download(page)).bytes, TYPES.WebM, [], [])).tone).toBeNull();
 });
 
-test('a GIF that was made here can be opened again', async ({ page }) => {
-  await openClip(page);
-  await makeFile(page, { format: 'GIF' });
-  const { bytes } = await download(page);
-  await page.goto('about:blank');
-  await page.goto('');
-  await page.setInputFiles('input[type=file]', { name: 'again.gif', mimeType: 'image/gif', buffer: bytes });
-  await expect(page.locator('.tl__track')).toBeVisible();
-  await expect.poll(() => resultLength(page)).toBeCloseTo(4, 0);
-});
+for (const format of ['GIF', 'WebP', 'APNG'] as const)
+  test(`${format}: can be opened again, whatever its name`, async ({ page }) => {
+    await openClip(page);
+    await makeFile(page, { format, name: '注文フォーム 使い方 №1' });
+    const { name, bytes } = await download(page);
+    expect(name).toBe(`注文フォーム 使い方 №1.${EXTENSIONS[format]}`);
+    await page.goto('about:blank');
+    await page.goto('');
+    await page.setInputFiles('input[type=file]', { name, mimeType: format === 'APNG' ? 'image/png' : TYPES[format], buffer: bytes });
+    await expect(page.locator('.tl__track')).toBeVisible();
+    await expect(page.getByLabel('Name of the recording')).toHaveValue('注文フォーム 使い方 №1');
+    await expect.poll(() => resultLength(page)).toBeCloseTo(4, 1);
+    // It is still the same moving picture.
+    await makeFile(page, { format: 'APNG' });
+    const seen = await look(page, (await download(page)).bytes, TYPES.APNG, [1.02], CORNERS);
+    expect(seen.colors[0].map((c, i) => near(c, [GREEN, YELLOW, RED, BLUE][i])), seen.colors[0].join(' | ')).toEqual([true, true, true, true]);
+  });
 
 test.describe('without WebAssembly', () => {
   test.use({ allowed: [/wasm|WebAssembly|Failed to load resource|kernel/i] });

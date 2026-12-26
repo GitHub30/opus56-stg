@@ -20,6 +20,8 @@ export default defineConfig({
     // Only the tests that are about it use the service worker. Requests it answers cannot be watched or changed.
     serviceWorkers: 'block',
     launchOptions: {
+      // Without it, a browser on a bare server gives up on file names like 使い方.gif.
+      env: { ...(process.env as Record<string, string>), LC_ALL: 'C.UTF-8' },
       executablePath: !existsSync(chromium.executablePath()) && existsSync(READY) ? READY : undefined,
       // A camera and a microphone that are not there, and that nobody has to allow.
       args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],

@@ -98,10 +98,27 @@ export async function download(page: Page) {
   return { name: file.suggestedFilename(), bytes: await readFile(await file.path()) };
 }
 
+/** Shows the picture of a moment. On a busy computer, a video says it is there and still has the one from before. */
+async function seek(video: HTMLVideoElement, time: number) {
+  const shown = new Promise<void>((resolve) => {
+    const check = (_now: number, { mediaTime }: VideoFrameCallbackMetadata) => {
+      if (mediaTime < time + 0.002 && mediaTime > time - 0.1) resolve();
+      else video.requestVideoFrameCallback(check);
+    };
+    video.requestVideoFrameCallback(check);
+  });
+  video.currentTime = time;
+  // Without a picture for this moment, whoever asked sees the wrong one and complains.
+  await Promise.race([shown, new Promise((resolve) => setTimeout(resolve, 5000))]);
+}
+/** Makes it known to the page. What is evaluated there cannot refer to anything outside of itself. */
+const bringSeek = (page: Page) => page.evaluate(`globalThis.seek = ${seek}`);
+
 export interface Seen { width: number; height: number; duration: number; frames: number | null; colors: string[][]; tone: number | null }
 
 /** Decodes a file the way a browser does. `at`: moments in seconds, `points`: places as fractions of the picture. */
 export async function look(page: Page, bytes: Buffer, type: string, at: number[], points: [number, number][]): Promise<Seen> {
+  await bringSeek(page);
   return page.evaluate(async ([data, type, at, points]) => {
     const raw = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
     const canvas = document.createElement('canvas');
@@ -136,8 +153,7 @@ export async function look(page: Page, bytes: Buffer, type: string, at: number[]
     await new Promise((resolve, reject) => { video.onloadeddata = resolve; video.onerror = () => reject(new Error(video.error!.message)); });
     const colors: string[][] = [];
     for (const time of at) {
-      video.currentTime = time;
-      await new Promise((resolve) => (video.onseeked = resolve));
+      await seek(video, time);
       colors.push(read(video, video.videoWidth, video.videoHeight));
     }
     let tone: number | null = null;
@@ -162,6 +178,7 @@ export async function look(page: Page, bytes: Buffer, type: string, at: number[]
 /** How far the pictures of an animation are from those of the clip it was made of: all in all, and in the worst 8×8 pixels. */
 export async function compare(page: Page, bytes: Buffer, type: string, clip: string, times: number[]) {
   const original = (await readFile(media(clip))).toString('base64');
+  await bringSeek(page);
   return page.evaluate(async ([data, original, type, times]) => {
     const raw = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
     const video = document.createElement('video');
@@ -188,8 +205,7 @@ export async function compare(page: Page, bytes: Buffer, type: string, clip: str
       while (found.length < times.length && times[found.length] < clock) {
         const time = times[found.length];
         const got = pixels(image);
-        video.currentTime = time;
-        await new Promise((resolve) => (video.onseeked = resolve));
+        await seek(video, time);
         const wanted = pixels(video);
         const blocks = new Float64Array(Math.ceil(width / 8) * Math.ceil(height / 8));
         let sum = 0;
