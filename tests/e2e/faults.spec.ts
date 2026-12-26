@@ -6,33 +6,27 @@ test.beforeEach(({ page }) => withoutDialogs(page));
 
 const finish = { timeout: 15_000 };
 
-/** Keeps workers from starting that the export starts in turn. Playwright cannot get between those, so their address is changed. */
-async function breakWorkers(page: Page, name: string, most = Infinity) {
-  const state = { most };
-  await page.route('**/export.worker-*.js', async (route) => {
-    if (state.most === 0) return route.continue();
-    const original = await route.fetch();
-    const patch = `let broken = 0; const Real = self.Worker; self.Worker = class extends Real { constructor(url, options) { super(String(url).includes('${name}') && broken++ < ${state.most} ? 'nowhere.js' : url, options); } };\n`;
-    return route.fulfill({ response: original, body: patch.replace('Infinity', '1e9') + (await original.text()) });
-  });
+/** Keeps the script of a kind of worker from being loaded, the first few times or until it is told otherwise. */
+async function breakWorkers(page: Page, name: string, times = Infinity) {
+  const state = { times };
+  await page.route(`**/${name}-*.js`, (route) => (state.times-- > 0 ? route.abort() : route.continue()));
   return state;
 }
 
 test('a worker that does not start is replaced', async ({ page }) => {
-  await breakWorkers(page, 'draw.worker', 2);
+  await breakWorkers(page, 'draw.worker', 1);
   const warnings: string[] = [];
   page.on('console', (message) => warnings.push(message.text()));
   await openClip(page);
   await makeFile(page, { format: 'GIF' });
-  expect(warnings.filter((w) => w.includes('Drawing again after a failure')).length).toBeGreaterThan(0);
+  expect(warnings.filter((w) => w.includes('Drawing again after a failure'))).toHaveLength(1);
   const seen = await look(page, (await download(page)).bytes, 'image/gif', [1], [[0.95, 0.25]]);
   expect(seen.duration).toBeCloseTo(4, 1);
 });
 
 for (const [what, name] of [['drawing', 'draw.worker'], ['compressing', 'frame.worker'], ['exporting', 'export.worker']]) {
   test(`when ${what} is not possible, it says so, and works again later`, async ({ page }) => {
-    const state = name === 'export.worker' ? { most: 1 } : await breakWorkers(page, name);
-    if (name === 'export.worker') await page.route('**/export.worker-*.js', (route) => (state.most > 0 ? route.abort() : route.continue()));
+    const state = await breakWorkers(page, name);
     await openClip(page);
     await page.locator('.studio__export').click();
     const dialog = page.getByRole('dialog');
@@ -40,7 +34,7 @@ for (const [what, name] of [['drawing', 'draw.worker'], ['compressing', 'frame.w
     await dialog.getByRole('radio', { name: 'GIF', exact: true }).check({ force: true });
     await dialog.getByRole('button', { name: 'Export', exact: true }).click();
     await expect(dialog.getByRole('alert')).toContainText('Something went wrong while exporting. Your edits are still here', finish);
-    state.most = 0;
+    state.times = 0;
     await dialog.getByRole('button', { name: 'Back to the settings' }).click();
     await dialog.getByRole('button', { name: 'Export', exact: true }).click();
     await expect(dialog.getByRole('heading', { name: 'Ready' })).toBeVisible(finish);

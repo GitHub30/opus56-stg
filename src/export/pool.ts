@@ -1,17 +1,21 @@
+import type { Helper } from './helper.ts';
+
+type Answer<Result> = { id: number; result?: Result; error?: string };
+
 /** Hands jobs to a few workers and gives the results back in order of asking. */
-export class Pool<Job, Result> {
-  private readonly workers: Worker[];
+export class Pool<Job, Told, Result> {
+  private readonly workers: Helper<Told | { id: number; job: Job }, Answer<Result>>[];
   private readonly waiting = new Map<number, { resolve: (result: Result) => void; reject: (error: Error) => void }>();
   private readonly busy: number[];
   private next = 0;
   private free: (() => void)[] = [];
-  /** A worker whose script could not be loaded says so once, and nothing that is sent to it is ever answered. */
+  /** Once one of them has failed, nothing that is sent to it is ever answered. */
   private broken: Error | null = null;
 
-  constructor(create: () => Worker, count: number) {
+  constructor(create: () => Helper<Told | { id: number; job: Job }, Answer<Result>>, count: number) {
     this.workers = Array.from({ length: count }, (_, w) => {
       const worker = create();
-      worker.onmessage = ({ data }: MessageEvent<{ id: number; result?: Result; error?: string }>) => {
+      worker.onmessage = ({ data }) => {
         const job = this.waiting.get(data.id);
         this.waiting.delete(data.id);
         this.busy[w]--;
@@ -19,9 +23,8 @@ export class Pool<Job, Result> {
         if (data.error !== undefined) job?.reject(new Error(data.error));
         else job?.resolve(data.result!);
       };
-      worker.onerror = (event) => {
-        event.preventDefault();
-        this.broken = new Error(event.message || 'A worker stopped');
+      worker.onfailure = (message) => {
+        this.broken = new Error(message);
         for (const job of this.waiting.values()) job.reject(this.broken);
         this.waiting.clear();
         for (const go of this.free.splice(0)) go();
@@ -48,7 +51,7 @@ export class Pool<Job, Result> {
   }
 
   /** Sends something to every worker. It arrives before any job that is started later. */
-  tell(message: object) {
+  tell(message: Told) {
     for (const worker of this.workers) worker.postMessage(message);
   }
 

@@ -4,6 +4,7 @@ import { openMedia, type MediaFile } from '../media/source.ts';
 import { AnimationEncoder, type AnimationFormat } from './animation.ts';
 import { Drawers } from './drawers.ts';
 import { resultSize, type Size } from './frames.ts';
+import { Helper, type HelperNews } from './helper.ts';
 import { isVideo } from './limits.ts';
 import { guessRhythm, type Rhythm } from './outlook.ts';
 import { PictureReel } from './reel.ts';
@@ -11,10 +12,6 @@ import { search, type Trial, type Weighed } from './search.ts';
 import { BITRATE_SLOPE, overhead, planVideo, QUANTIZER_STEP, VideoEncoding } from './video.ts';
 import { type Attempt, ExportError, type ExportReply, type ExportRequest } from './types.ts';
 
-type Job = Extract<ExportRequest, { type: 'start' }>;
-
-let cancelled = false;
-const isCancelled = () => cancelled;
 const send = (message: ExportReply) => postMessage(message);
 
 function progressFor(number: number) {
@@ -33,7 +30,7 @@ function gifScale(size: Size, duration: number, fps: number, pixels: number): nu
 }
 
 /** Only a file that has to fit needs a forecast. */
-async function foresee({ settings, project }: Job, media: MediaFile): Promise<Rhythm | null> {
+async function foresee({ settings, project }: ExportRequest, media: MediaFile): Promise<Rhythm | null> {
   const efforts = settings.limit === null ? null : await media.efforts();
   return efforts && guessRhythm(efforts, project.segments);
 }
@@ -44,7 +41,7 @@ interface Made {
   frames: number;
 }
 
-async function exportAnimation(job: Job, media: MediaFile, format: AnimationFormat): Promise<void> {
+async function exportAnimation(job: ExportRequest, media: MediaFile, format: AnimationFormat): Promise<void> {
   const { project, settings } = job;
   const duration = outputDuration(project.segments);
   let fps = Math.min(settings.fps, 50, Math.max(1, media.frameRate * fastest(job)));
@@ -63,8 +60,7 @@ async function exportAnimation(job: Job, media: MediaFile, format: AnimationForm
     const size = resultSize(project, media, width, trial.scale, false);
     if (!reel || reel.fps !== trial.fps || reel.size.width !== size.width || reel.size.height !== size.height)
       reel = new PictureReel(engine, drawers, project, entries ?? [], size, trial.fps, job.memory);
-    const { file, bytes, again, frames } = await encoder.encode(reel, trial.quality, limit, progressFor(number), isCancelled);
-    if (cancelled) throw new Error('Cancelled');
+    const { file, bytes, again, frames } = await encoder.encode(reel, trial.quality, limit, progressFor(number));
     const attempt: Attempt = { number, bytes, fits: file !== null && bytes <= limit, ...size, fps: trial.fps, quality: trial.quality };
     send({ type: 'attempt', attempt });
     return { bytes, again, made: file && { file, attempt, frames } };
@@ -101,9 +97,9 @@ const FIRST_VIDEO_WIDTH = 1920;
 const EXACT_QUALITY = 0.85;
 
 /** Fast-forwarded parts can fill more frames per second than the recording has. */
-const fastest = (job: Job) => Math.max(1, ...job.project.segments.filter((s) => !s.cut).map((s) => s.speed));
+const fastest = (job: ExportRequest) => Math.max(1, ...job.project.segments.filter((s) => !s.cut).map((s) => s.speed));
 
-async function exportVideo(job: Job, media: MediaFile, container: 'mp4' | 'webm'): Promise<void> {
+async function exportVideo(job: ExportRequest, media: MediaFile, container: 'mp4' | 'webm'): Promise<void> {
   const { project, settings } = job;
   const duration = outputDuration(project.segments);
   const fps = Math.min(settings.fps, 60, Math.max(1, Math.round(media.frameRate * fastest(job))));
@@ -118,10 +114,8 @@ async function exportVideo(job: Job, media: MediaFile, container: 'mp4' | 'webm'
   let number = 0;
   const weigh = async (trial: Trial, exact: boolean): Promise<Weighed<Made>> => {
     const size = sizeOf(trial.scale);
-    const outcome = await encoding.encode(size, trial.fps, trial.quality, exact, room, progressFor(++number), isCancelled);
-    if (!outcome) throw new Error('Cancelled');
-    const { file, again, frames, perfect, least } = outcome;
-    const bytes = file?.size ?? outcome.bytes;
+    const { file, bytes: pictures, again, frames, perfect, least } = await encoding.encode(size, trial.fps, trial.quality, exact, room, progressFor(++number));
+    const bytes = file?.size ?? pictures;
     const attempt: Attempt = { number, bytes, fits: file !== null && bytes <= (settings.limit ?? Infinity), ...size, fps: trial.fps, quality: perfect ? 1 : trial.quality };
     send({ type: 'attempt', attempt });
     // Whether a file fits is up to the whole of it, not to an estimate of what is in it besides the pictures.
@@ -148,12 +142,8 @@ async function exportVideo(job: Job, media: MediaFile, container: 'mp4' | 'webm'
   });
 }
 
-addEventListener('message', async ({ data }: MessageEvent<ExportRequest>) => {
-  if (data.type === 'cancel') {
-    cancelled = true;
-    return;
-  }
-  cancelled = false;
+addEventListener('message', async ({ data }: MessageEvent<ExportRequest | HelperNews>) => {
+  if (data.type === 'helper-failed') return Helper.failed(data);
   let media: MediaFile | null = null;
   try {
     media = await openMedia(data.files);
@@ -162,7 +152,6 @@ addEventListener('message', async ({ data }: MessageEvent<ExportRequest>) => {
     if (isVideo(format)) await exportVideo(data, media, format as 'mp4' | 'webm');
     else await exportAnimation(data, media, format as AnimationFormat);
   } catch (error) {
-    if (cancelled) return;
     console.warn(error);
     send({ type: 'failed', problem: error instanceof ExportError ? error.problem : 'broken', detail: String(error) });
   } finally {

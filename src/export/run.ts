@@ -1,7 +1,10 @@
 import { signal } from '@preact/signals';
 import { canEncodeVideo } from 'mediabunny';
+import { hold } from '../app/hold.ts';
 import type { Project } from '../editor/project.ts';
+import type { HelperOrder } from './helper.ts';
 import type { FormatId } from './limits.ts';
+import { Staff } from './staff.ts';
 import type { Attempt, Drawing, ExportProblem, ExportReply, ExportRequest, ExportSettings } from './types.ts';
 
 export type Outcome =
@@ -29,11 +32,14 @@ export class ExportRun {
   readonly progress = signal<{ number: number; done: number }>({ number: 1, done: 0 });
   readonly outcome = signal<Outcome | null>(null);
   private readonly worker: Worker;
+  private readonly staff = new Staff((news) => this.worker.postMessage(news));
 
   constructor(files: Blob[], project: Project, readonly settings: ExportSettings) {
+    hold('export', true);
     this.worker = new Worker(new URL('./export.worker.ts', import.meta.url), { type: 'module' });
-    this.worker.onmessage = ({ data }: MessageEvent<ExportReply>) => {
+    this.worker.onmessage = ({ data }: MessageEvent<ExportReply | HelperOrder>) => {
       if (data.type === 'progress') this.progress.value = data;
+      else if (data.type === 'helper' || data.type === 'dismiss') this.staff.follow(data);
       else if (data.type === 'attempt') {
         this.attempts.value = [...this.attempts.peek(), data.attempt];
         this.progress.value = { number: data.attempt.number + 1, done: 0 };
@@ -47,18 +53,29 @@ export class ExportRun {
     };
     const workers = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
     // Every one of these has a decoder and a canvas of its own.
-    const drawers = Math.min(workers, touch() ? 2 : 4);
+    const drawers = mixesUpFrames() ? 1 : Math.min(workers, touch() ? 2 : 4);
     this.worker.postMessage({ type: 'start', files, project, settings, memory: spareMemory(), workers, drawers, drawing: drawing() } satisfies ExportRequest);
   }
 
   private end(outcome: Outcome) {
-    this.worker.terminate();
+    this.cancel();
     this.outcome.value = outcome;
   }
 
   cancel() {
+    hold('export', false);
     this.worker.terminate();
+    this.staff.dismiss();
   }
+}
+
+/**
+ * WebKit on Linux gives workers that draw video frames at the same time each other's pictures. It converts them in one
+ * place for all of them (seen in WebKitGTK 2.52). Safari has other code for this.
+ */
+function mixesUpFrames() {
+  const { userAgent } = navigator;
+  return userAgent.includes('AppleWebKit') && userAgent.includes('Linux') && !userAgent.includes('Chrom');
 }
 
 /** The formats this browser can make. */

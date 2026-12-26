@@ -1,4 +1,5 @@
 import { computed, effect, signal } from '@preact/signals';
+import { hold } from '../app/hold.ts';
 import type { MediaFile } from '../media/source.ts';
 import type { Interval } from '../recorder/autocut.ts';
 import { db } from '../storage/db.ts';
@@ -135,13 +136,23 @@ async function save() {
 }
 
 let timer = 0;
+let changes = 0;
 /** Saves the project whenever it changes, a moment after the last change. */
 effect(() => {
   void project.value;
+  const change = ++changes;
+  hold('unsaved', current.value !== null);
   if (!current.value) return;
   clearTimeout(timer);
-  // Storage may be off or full. The project is then simply not there next time.
-  timer = setTimeout(() => void save().catch((error: unknown) => console.warn('Could not save the project', error)), 900) as unknown as number;
+  timer = window.setTimeout(async () => {
+    try {
+      await save();
+      if (change === changes) hold('unsaved', false);
+    } catch (error) {
+      // Storage may be off or full. The project then only lives as long as the page.
+      console.warn('Could not save the project', error);
+    }
+  }, 900);
 });
 
 export const loadSaved = () => db.get<Saved>(KEY);

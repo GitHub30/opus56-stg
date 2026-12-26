@@ -1,4 +1,5 @@
 import { segmentSound } from '../media/sound.ts';
+import { running } from '../media/speaker.ts';
 import type { MediaFile } from '../media/source.ts';
 import type { Segments } from './timeline.ts';
 
@@ -20,8 +21,7 @@ export class Sound {
     // Some devices refuse unusual rates, in which case the browser converts on the way out.
     this.context ??= new AudioContext();
     const { context } = this;
-    await context.resume();
-    if (run !== this.run || context.state !== 'running') return null;
+    if (!(await running(context)) || run !== this.run) return null;
 
     const origin = context.currentTime + 0.08;
     void this.feed(segments, from, origin, Math.min(2, channels), rate, run).catch((error: unknown) => console.warn(error));

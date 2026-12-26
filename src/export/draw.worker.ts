@@ -5,6 +5,7 @@ import { type Change, type Engine, loadEngine } from '../engine/index.ts';
 import { weigh } from '../engine/types.ts';
 import { type Frame, type MediaFile, openMedia } from '../media/source.ts';
 import { drawFrames, type Size } from './frames.ts';
+import { serve } from './helper.ts';
 import { gpuPainter, type Painter, plainPainter } from './painter.ts';
 import type { Stretch } from './stretches.ts';
 
@@ -33,8 +34,6 @@ let waiting = 0;
 let dropped = 0;
 let wake: (() => void) | null = null;
 let painter: { size: Size; gpu: boolean; is: Painter } | null = null;
-
-const reply = (message: DrawReply, transfer: Transferable[] = []) => postMessage(message, { transfer });
 
 /** Lets messages in. Frames that are already decoded would otherwise be drawn without a break. */
 const channel = new MessageChannel();
@@ -149,7 +148,7 @@ async function gpuIsFaster({ size, fps }: Extract<DrawOrder, { type: 'try' }>): 
   }
 }
 
-addEventListener('message', ({ data }: MessageEvent<DrawOrder>) => {
+const reply = serve<DrawOrder, DrawReply>((data) => {
   if (data.type === 'open') {
     ({ project } = data);
     ready = Promise.all([loadEngine(data.kernel), openMedia(data.files)]);

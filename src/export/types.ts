@@ -36,9 +36,18 @@ export type ExportProblem =
 /** Whether frames are drawn and compared by the processor or by the graphics card. */
 export type Drawing = 'auto' | 'cpu' | 'gpu';
 
-export type ExportRequest =
-  | { type: 'start'; files: Blob[]; project: Project; settings: ExportSettings; memory: number; workers: number; drawers: number; drawing: Drawing }
-  | { type: 'cancel' };
+export interface ExportRequest {
+  type: 'start';
+  files: Blob[];
+  project: Project;
+  settings: ExportSettings;
+  /** Bytes that frames may take up between attempts. */
+  memory: number;
+  /** How many workers compress frames, and how many draw them. */
+  workers: number;
+  drawers: number;
+  drawing: Drawing;
+}
 
 export type ExportReply =
   /** How far the current attempt is, 0..1. */

@@ -2,11 +2,12 @@ import { type Area, type Delta, type Engine, type GifFrame, type Screen, SHARED_
 import type { FrameJob, FrameResult, FrameTold } from './frame.worker.ts';
 import type { Size } from './frames.ts';
 import { rung } from './gif/quality.ts';
-import type { PictureReel } from './reel.ts';
 import { GifWriter } from './gif/writer.ts';
+import { Helper } from './helper.ts';
+import { Outlook, type Rhythm } from './outlook.ts';
 import { ApngWriter } from './png.ts';
 import { Pool } from './pool.ts';
-import { Outlook, type Rhythm } from './outlook.ts';
+import type { PictureReel } from './reel.ts';
 import { WebpWriter } from './webp.ts';
 
 export type AnimationFormat = 'gif' | 'webp' | 'apng';
@@ -112,16 +113,16 @@ function alignEven(delta: Delta): Delta {
 }
 
 export class AnimationEncoder {
-  private readonly pool: Pool<FrameJob, FrameResult>;
+  private readonly pool: Pool<FrameJob, FrameTold, FrameResult>;
   private rhythm: Rhythm | null = null;
 
   /** `guess` tells where the clip is busy, as far as that is known beforehand. */
   constructor(private readonly engine: Engine, private readonly format: AnimationFormat, workers: number, private readonly guess: Rhythm | null) {
-    this.pool = new Pool(() => new Worker(new URL('./frame.worker.ts', import.meta.url), { type: 'module' }), workers);
-    this.pool.tell({ kernel: engine.module } satisfies FrameTold);
+    this.pool = new Pool(() => new Helper('frame'), workers);
+    this.pool.tell({ kernel: engine.module });
   }
 
-  async encode(reel: PictureReel, quality: number, limit: number, progress: (done: number) => void, cancelled: () => boolean): Promise<AnimationOutcome> {
+  async encode(reel: PictureReel, quality: number, limit: number, progress: (done: number) => void): Promise<AnimationOutcome> {
     const { width, height } = reel.size;
     const { ticks, longest, tolerance, job, open } = recipe(this.engine, this.format, quality);
     /** What someone who watches the file sees. */
@@ -156,7 +157,7 @@ export class AnimationEncoder {
     };
 
     await reel.play(async ({ index, count, duration, screen, area }) => {
-      if (failure || cancelled()) return false;
+      if (failure) return false;
       if (index === 0) writer = open(reel.size, screen, (message) => this.pool.tell(message));
       const delta = area && shown.follow(screen, area);
       if (delta) {
@@ -169,10 +170,9 @@ export class AnimationEncoder {
     }).finally(() => shown.free());
 
     const whole = clock > reel.duration - 0.5 / reel.fps;
-    if (whole && !cancelled()) await flush();
+    if (whole) await flush();
     await writing.catch(() => undefined);
     if (failure) throw (failure as { error: unknown }).error;
-    if (cancelled()) return { file: null, bytes: Infinity, frames };
     if (!whole) {
       const again = () => outlook.total(this.rhythm ?? this.guess);
       return { file: null, bytes: Math.max(limit * 1.03, again()), again, frames };

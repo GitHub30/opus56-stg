@@ -75,10 +75,10 @@ await hold(1);
 await clip.end();
 await browser.close();
 
-// Four coloured quarters, a white bar that moves by 4 pixels a frame, and a tone: to check positions, times and sound.
+// Four coloured quarters, a white bar that moves by 3 pixels a frame, and a tone: to check positions, times and sound.
 const run = async (name, args) => { const ffmpeg = spawn('ffmpeg', ['-y', '-loglevel', 'error', ...args, out(name)], { stdio: 'inherit' }); await once(ffmpeg, 'close'); };
 await run('quarters.webm', [
   '-f', 'lavfi', '-i', 'color=c=0xd02020:s=160x100:r=25:d=4,pad=320:200:0:0:0x20a040,drawbox=0:100:160:100:0x2050d0:fill,drawbox=160:100:160:100:0xe0c020:fill[a];color=c=white:s=8x200:r=25:d=4[b];[a][b]overlay=x=n*3:y=0',
-  '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=4', '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '24', '-g', '50', '-c:a', 'libopus', '-b:a', '48k', '-shortest',
+  '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=4', '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuv420p', '-b:v', '0', '-crf', '24', '-g', '50', '-c:a', 'libopus', '-b:a', '48k', '-shortest',
 ]);
 console.log('Done.');

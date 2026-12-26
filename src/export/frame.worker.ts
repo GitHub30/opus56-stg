@@ -1,4 +1,5 @@
 import { type Delta, type Engine, type GifFrame, type GifSettings, loadEngine, type SharedPalette } from '../engine/index.ts';
+import { serve } from './helper.ts';
 import { deflate } from './png.ts';
 
 export type FrameJob =
@@ -48,7 +49,7 @@ async function run(job: FrameJob): Promise<FrameResult> {
   return { gif: engine.gif(job.delta, job.settings) };
 }
 
-addEventListener('message', async ({ data }: MessageEvent<{ id: number; job: FrameJob } | FrameTold>) => {
+const reply = serve<{ id: number; job: FrameJob } | FrameTold, { id: number; result: FrameResult } | { id: number; error: string }>(async (data) => {
   if ('kernel' in data) {
     loading = loadEngine(data.kernel);
     return;
@@ -57,8 +58,8 @@ addEventListener('message', async ({ data }: MessageEvent<{ id: number; job: Fra
   if ('palette' in data) return (await loading).share(data.palette);
   try {
     const result = await run(data.job);
-    postMessage({ id: data.id, result }, { transfer: [('gif' in result ? result.gif.image : result.data).buffer] });
+    reply({ id: data.id, result }, [('gif' in result ? result.gif.image : result.data).buffer]);
   } catch (error) {
-    postMessage({ id: data.id, error: String(error) });
+    reply({ id: data.id, error: String(error) });
   }
 });

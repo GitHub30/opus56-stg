@@ -109,10 +109,10 @@ export class VideoEncoding {
   }
 
   /**
-   * Encodes the whole clip once, unless its pictures alone turn out to weigh more than `limit`. Null when cancelled.
+   * Encodes the whole clip once, unless its pictures alone turn out to weigh more than `limit`.
    * `exact` tells the encoder how good each frame has to be, instead of how many bits it may use.
    */
-  async encode(size: Size, fps: number, quality: number, exact: boolean, limit: number, progress: (done: number) => void, cancelled: () => boolean): Promise<VideoOutcome | null> {
+  async encode(size: Size, fps: number, quality: number, exact: boolean, limit: number, progress: (done: number) => void): Promise<VideoOutcome> {
     const { media, project, plan } = this;
     const how = this.control(size, fps, quality, exact);
     const kind = exact ? 'quantizer' : 'bitrate';
@@ -154,7 +154,6 @@ export class VideoEncoding {
     /** Whether all frames were handed over before it turned out that the file is too big. */
     let whole = false;
     const drawing = drawFrames(media, project, fps, context, async ({ index, count, at, duration }) => {
-      if (cancelled()) return false;
       await picture.add(at, duration);
       frames++;
       progress(((index + 1) / count) * 0.97);
@@ -167,7 +166,7 @@ export class VideoEncoding {
       let written = 0;
       for (const segment of kept(project.segments))
         for await (const { samples } of segmentSound(media.audio!, segment, 0, channels, sampleRate)) {
-          if (cancelled() || (outlook.lost && !whole)) return;
+          if (outlook.lost && !whole) return;
           const length = samples[0].length;
           const data = new Float32Array(length * channels);
           samples.forEach((channel, c) => data.set(channel, c * length));
@@ -180,9 +179,8 @@ export class VideoEncoding {
     };
     try {
       await Promise.all([drawing.then(() => picture.close()), sounding()]);
-      if (cancelled() || !whole) {
+      if (!whole) {
         await output.cancel();
-        if (cancelled()) return null;
         const again = () => outlook.total(this.rhythms[kind] ?? guess);
         const bytes = Math.max(limit * 1.03, again());
         return { file: null, bytes, again, frames, ...judge(bytes) };

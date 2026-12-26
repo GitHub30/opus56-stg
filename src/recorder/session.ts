@@ -1,6 +1,8 @@
 import { signal } from '@preact/signals';
+import { hold } from '../app/hold.ts';
 import type { RecordSource, StartOptions } from '../app/state.ts';
 import { app } from '../i18n/app.ts';
+import { running } from '../media/speaker.ts';
 import { toast } from '../ui/toast.tsx';
 import { Recorder, type Recording } from './engine.ts';
 
@@ -15,6 +17,15 @@ export type Phase =
 
 const nextPaint = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Browsers that do not hand over the sound of a track as it is need a running audio context for it. */
+async function canHear() {
+  if (typeof MediaStreamTrackProcessor === 'function') return true;
+  const context = new AudioContext();
+  const works = await running(context);
+  void context.close();
+  return works;
+}
 
 /** One attempt at recording something, from asking for permission to the finished file. */
 export class Session {
@@ -117,6 +128,7 @@ export class Session {
         console.warn(error);
         void this.stop();
       });
+      hold('recording', true);
       this.phase.value = { name: 'recording', recorder };
     } catch (error) {
       console.warn(error);
@@ -132,10 +144,11 @@ export class Session {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
         this.streams.push(stream);
-        microphone = stream.getAudioTracks()[0];
-      } catch {
-        toast(app.value.record.noMicrophone);
+        if (await canHear()) microphone = stream.getAudioTracks()[0];
+      } catch (error) {
+        console.warn('No microphone:', error);
       }
+      if (!microphone) toast(app.value.record.noMicrophone);
     }
     if (!system || !microphone) return system ?? microphone;
     this.mixer = new AudioContext({ sampleRate: 48000 });
@@ -168,6 +181,7 @@ export class Session {
   }
 
   private release() {
+    hold('recording', false);
     for (const stream of this.streams) for (const track of stream.getTracks()) track.stop();
     this.streams = [];
     this.preview.value = null;
