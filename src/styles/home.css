@@ -58,7 +58,7 @@ h1 { font-size: clamp(2rem, 1.35rem + 3vw, 3.5rem); font-weight: 800; letter-spa
 .demo__done i { display: block; width: 74px; background: var(--good); }
 .demo__pointer { position: absolute; left: 0; top: 0; width: 22px; animation: pointer var(--clock) infinite cubic-bezier(0.6, 0, 0.3, 1); }
 .demo__curtain { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, var(--curtain-moss) 0 4.1667%, var(--curtain-persimmon) 4.1667% 8.3333%, var(--curtain-ink) 8.3333% 12.5%); animation: curtain var(--clock) infinite cubic-bezier(0.7, 0, 0.3, 1); }
-.demo__rec { position: absolute; top: 10px; right: 10px; display: flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px; background: #141414; color: #fff; font-size: 0.75rem; font-weight: 700; line-height: 1.5; letter-spacing: 0.04em; }
+.demo__rec { position: absolute; top: 10px; right: 10px; display: flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px; background: #141414; color: #fff; font-size: 0.75rem; font-weight: 700; line-height: 1.5; letter-spacing: 0.04em; box-shadow: 0 0 0 2px #fff; }
 .demo__rec i { width: 8px; height: 8px; border-radius: 50%; background: #ff7a4d; animation: blink 1.4s infinite steps(2, jump-none); }
 .demo__track { position: relative; display: grid; grid-template-columns: 17% 1fr 15%; gap: 3px; height: 42px; margin-top: 16px; container-type: inline-size; }
 .demo__track > span:not(.demo__head) { overflow: hidden; border-radius: 7px; }
