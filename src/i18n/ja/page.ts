@@ -141,10 +141,8 @@ export const page: PageMessages = {
   app: {
     loading: '開いています…',
     loadFailed: 'アプリの一部を読み込めませんでした。通信状況を確認して、もう一度お試しください。',
-    retry: '再試行',
     updated: '新しいバージョンがあります。',
     reload: '更新する',
     install: 'アプリを追加',
-    offlineReady: 'オフラインでも使えるようになりました。',
   },
 };

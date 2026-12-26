@@ -140,10 +140,8 @@ export const page: PageMessages = {
   app: {
     loading: 'Đang mở…',
     loadFailed: 'Không tải được một phần của ứng dụng. Hãy kiểm tra kết nối rồi thử lại.',
-    retry: 'Thử lại',
     updated: 'Đã có phiên bản mới.',
     reload: 'Tải lại',
     install: 'Cài ứng dụng',
-    offlineReady: 'Đã sẵn sàng dùng ngoại tuyến.',
   },
 };

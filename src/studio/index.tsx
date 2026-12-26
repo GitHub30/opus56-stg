@@ -8,8 +8,8 @@ import { newProject } from '../editor/project.ts';
 import { closeDocument, current, forgetSaved, loadSaved, openDocument } from '../editor/store.ts';
 import { restoreFolder } from '../export/save.ts';
 import { lastProject } from '../home/Launcher.tsx';
-import { app, loadAppLocale } from '../i18n/app.ts';
-import { formatNumber, locale } from '../i18n/index.ts';
+import { app, formatSeconds, loadAppLocale } from '../i18n/app.ts';
+import { locale } from '../i18n/index.ts';
 import { LOCALE_INFO } from '../i18n/locales.ts';
 import { openMedia, OpenError } from '../media/source.ts';
 import { BoardScreen } from '../recorder/BoardScreen.tsx';
@@ -34,8 +34,6 @@ export async function record(source: RecordSource) {
   else if (source === 'camera') await next.openCamera();
 }
 
-const seconds = (value: number) => `${formatNumber(value, { maximumFractionDigits: 1 })} ${app.peek().editor.sec}`.replace(/ (?=秒)/, '');
-
 async function finish({ file, stored, plan }: Recording) {
   const files = [file];
   try {
@@ -48,7 +46,7 @@ async function finish({ file, stored, plan }: Recording) {
     if (plan.mode === 'mask') toast(t.cover, { seconds: 8 });
     if (plan.mode === 'cut') {
       const cut = plan.ranges.reduce((sum, r) => sum + r.end - r.start, 0);
-      toast(plan.why === 'wait' ? t.wait(seconds(cut)) : t.cut(seconds(cut)), { seconds: 8 });
+      toast(plan.why === 'wait' ? t.wait(formatSeconds(cut)) : t.cut(formatSeconds(cut)), { seconds: 8 });
     }
   } catch (error) {
     console.warn(error);

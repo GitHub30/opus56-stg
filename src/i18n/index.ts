@@ -69,6 +69,10 @@ export const formatNumber = (value: number, options?: Intl.NumberFormatOptions) 
 export const formatDate = (date: Date) =>
   new Intl.DateTimeFormat(LOCALE_INFO[locale.value].tag, { dateStyle: 'long', timeZone: 'UTC' }).format(date);
 
+/** A day and time in the person's own time zone. */
+export const formatMoment = (date: Date) =>
+  new Intl.DateTimeFormat(LOCALE_INFO[locale.value].tag, { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(date);
+
 /** A size in decimal megabytes, which is how the services state their limits. */
 export const formatMegabytes = (bytes: number, digits = 0) =>
   `${formatNumber(bytes / 1_000_000, { minimumFractionDigits: digits, maximumFractionDigits: digits })} MB`;

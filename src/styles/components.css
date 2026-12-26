@@ -27,11 +27,14 @@ input[type='range'] { accent-color: var(--accent); }
 
 /* Header */
 .bar {
-  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; height: var(--bar);
-  padding-inline: max(var(--gutter), env(safe-area-inset-left), calc((100% - var(--page)) / 2));
+  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; height: calc(var(--bar) + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top); padding-inline: max(var(--gutter), env(safe-area-inset-left), calc((100% - var(--page)) / 2));
   background: color-mix(in srgb, var(--bg), transparent 8%); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
 }
 .bar__main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.bar__main > .install { margin-inline-start: auto; }
+@media (max-width: 599px) { .bar__main > .install { display: none; } }
+@media (min-width: 600px) { .foot .install { display: none; } }
 .bar__tools { display: flex; align-items: center; gap: 2px; margin-inline-end: -8px; }
 .brand { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 750; font-size: 1.125rem; letter-spacing: -0.02em; text-decoration: none; }
 

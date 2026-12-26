@@ -3,7 +3,7 @@ import './styles/components.css';
 import './styles/home.css';
 import { hydrate, render } from 'preact';
 import { App } from './app/App.tsx';
-import { studio, warmUp } from './app/launch.ts';
+import { studio } from './app/launch.ts';
 import { view } from './app/state.ts';
 import { loadPageLocale } from './i18n/index.ts';
 import { afterStart } from './pwa/start.ts';
@@ -28,4 +28,4 @@ addEventListener('popstate', () => {
   }
 });
 
-afterStart(warmUp);
+afterStart();

@@ -65,7 +65,7 @@ export const app = {
     add: 'Add in the middle',
     color: 'Colour',
     colors: ['Orange', 'Red', 'Yellow', 'Green', 'Blue', 'White', 'Black', 'Another colour'],
-    sec: 's',
+    seconds: (value: string) => `${value} s`,
     cutHere: 'This part is cut',
     nothingLeft: 'That would cut everything.',
     clearSelection: 'Clear selection',

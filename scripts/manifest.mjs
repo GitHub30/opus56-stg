@@ -37,6 +37,7 @@ export function manifestFor(locale, page, info, base) {
       action: `${base}share`, method: 'POST', enctype: 'multipart/form-data',
       params: { files: [{ name: 'files', accept: ['video/*', 'image/*'] }] },
     },
-    launch_handler: { client_mode: ['navigate-existing', 'auto'] },
+    // A file or shortcut opened from the system goes to the window that is open already, which must not lose its recording.
+    launch_handler: { client_mode: ['focus-existing', 'auto'] },
   };
 }

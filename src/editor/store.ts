@@ -117,14 +117,19 @@ export function closeDocument() {
   current.value = null;
 }
 
-let poster: Blob | null = null;
-export const setPoster = (image: Blob) => void (poster = image);
+/** Makes the small picture that stands for the project on the start page. */
+let takePoster: (() => Promise<Blob | null>) | null = null;
+export const setPoster = (take: typeof takePoster) => void (takePoster = take);
 
 async function save() {
   const document = current.peek();
   if (!document) return;
   const { name, files, stored } = document;
-  const record: Saved = { name, savedAt: Date.now(), files: stored ? null : files, stored, project: project.peek(), image: poster };
+  const state = project.peek();
+  const image = (await takePoster?.().catch(() => null)) ?? null;
+  // Something else was opened in the meantime. It is saved in its own time.
+  if (current.peek()?.media !== document.media) return;
+  const record: Saved = { name, savedAt: Date.now(), files: stored ? null : files, stored, project: state, image };
   await db.put(KEY, record);
   await sweepRecordings(stored);
 }
@@ -142,7 +147,6 @@ effect(() => {
 export const loadSaved = () => db.get<Saved>(KEY);
 export async function forgetSaved() {
   clearTimeout(timer);
-  poster = null;
   await db.remove(KEY);
   await sweepRecordings(null);
 }

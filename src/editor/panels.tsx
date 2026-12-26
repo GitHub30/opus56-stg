@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { app } from '../i18n/app.ts';
+import { app, formatSeconds } from '../i18n/app.ts';
 import { formatNumber } from '../i18n/index.ts';
 import type { MediaFile } from '../media/source.ts';
 import { Choice, NumberField, Slider, Swatches } from '../ui/controls.tsx';
@@ -30,15 +30,13 @@ export function Section({ title, children }: { title?: string; children: Compone
   return <section class="sec">{title && <h3>{title}</h3>}{children}</section>;
 }
 
-const seconds = (value: number) => `${formatNumber(value, { maximumFractionDigits: 1, minimumFractionDigits: 1 })} ${app.value.editor.sec}`;
-
 function Selection() {
   const t = app.value.editor;
   const now = range.value;
   if (!now) return null;
   return (
     <p class="selection">
-      <span><strong>{clock(now.start)} – {clock(now.end)}</strong> <span class="muted">{seconds(now.end - now.start)}</span></span>
+      <span><strong>{clock(now.start)} – {clock(now.end)}</strong> <span class="muted">{formatSeconds(now.end - now.start)}</span></span>
       <button type="button" class="icon-btn icon-btn--small" aria-label={t.clearSelection} title={t.clearSelection} onClick={() => (range.value = null)}><IconClose size={16} /></button>
     </p>
   );
@@ -87,7 +85,7 @@ export function CutPanel({ player, media }: PanelProps) {
           <ul class="cuts">
             {cuts.map(({ why, list, sum }) => (
               <li key={why}>
-                <span><strong>{t.cut.why[why]}</strong><span class="muted">{t.cut.parts(list.length, seconds(sum))}</span></span>
+                <span><strong>{t.cut.why[why]}</strong><span class="muted">{t.cut.parts(list.length, formatSeconds(sum))}</span></span>
                 <button
                   type="button" class="btn btn--small"
                   onClick={() => editSegments((s) => restoreReason(s, why))}
@@ -351,14 +349,14 @@ export function SpeedPanel({ player }: PanelProps) {
       <Section title={t.speed.idle}>
         {ranges === null
           ? <p class="fine" role="status">{t.speed.looking}</p>
-          : <p>{left > 0.05 ? t.speed.found(ranges.length, seconds(left)) : applied ? t.speed.done : t.speed.none}</p>}
+          : <p>{left > 0.05 ? t.speed.found(ranges.length, formatSeconds(left)) : applied ? t.speed.done : t.speed.none}</p>}
         <Choice
           label={t.speed.counts} value={stillness.value} onChange={(value) => (stillness.value = value)}
           options={[{ value: 'frozen', label: t.speed.frozen }, { value: 'small', label: t.speed.small }]}
         />
         {stillness.value === 'small' && <p class="fine">{t.speed.smallHint}</p>}
         <Slider
-          label={t.speed.longer} value={idleMinimum.value} min={0.5} max={5} step={0.5} show={seconds(idleMinimum.value)}
+          label={t.speed.longer} value={idleMinimum.value} min={0.5} max={5} step={0.5} show={formatSeconds(idleMinimum.value)}
           onInput={(value) => (idleMinimum.value = value)}
         />
         <div class="stack">

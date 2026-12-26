@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Home } from '../home/Home.tsx';
 import { page } from '../i18n/index.ts';
-import { IconGithub } from '../ui/icons.tsx';
+import { install, installer } from '../pwa/start.ts';
+import { IconDownload, IconGithub } from '../ui/icons.tsx';
 import { Toasts } from '../ui/toast.tsx';
 import { Header } from './Header.tsx';
 import { goHome, launch, studio } from './launch.ts';
@@ -9,12 +10,23 @@ import { view } from './state.ts';
 
 export const REPOSITORY = 'https://github.com/GitHub30/opus56-stg';
 
+/** Only there when the browser offers it. */
+function InstallButton() {
+  if (!installer.value) return null;
+  return (
+    <button type="button" class="btn btn--small install" onClick={() => void install()}>
+      <IconDownload size={18} />{page.value.app.install}
+    </button>
+  );
+}
+
 function Footer() {
   const t = page.value.footer;
   return (
     <footer class="foot">
       <div class="foot__inner">
         <p>KurokoRec {__APP_VERSION__}. {t.made}</p>
+        <InstallButton />
         <a href={REPOSITORY} rel="noopener"><IconGithub size={18} />{t.source}</a>
         <a href={`${REPOSITORY}/issues`} rel="noopener">{t.report}</a>
         <a href={`${import.meta.env.BASE_URL}llms.txt`}>{t.llms}</a>
@@ -90,7 +102,7 @@ export function App() {
       {mode === 'home' ? (
         <>
           <a class="skip" href="#main">{page.value.a11y.skip}</a>
-          <Header onHome={() => scrollTo({ top: 0, behavior: 'smooth' })} />
+          <Header onHome={() => scrollTo({ top: 0, behavior: 'smooth' })}><InstallButton /></Header>
           <main id="main" tabIndex={-1}><Home /></main>
           <Footer />
         </>

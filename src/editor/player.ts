@@ -44,6 +44,18 @@ export class Player {
     this.paint();
   }
 
+  /** A small picture of what is shown. */
+  async poster(width = 160, height = 100): Promise<Blob | null> {
+    if (!this.canvas || !this.frame) return null;
+    const small = new OffscreenCanvas(width, height);
+    const context = small.getContext('2d', { alpha: false })!;
+    const scale = Math.max(width / this.canvas.width, height / this.canvas.height);
+    const [w, h] = [this.canvas.width * scale, this.canvas.height * scale];
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(this.canvas, (width - w) / 2, 0, w, h);
+    return small.convertToBlob({ type: 'image/jpeg', quality: 0.8 });
+  }
+
   /** Draws the frame at hand again, with the project as it is now. */
   paint() {
     if (!this.canvas || !this.frame) return;

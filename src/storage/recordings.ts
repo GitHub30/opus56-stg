@@ -14,6 +14,20 @@ async function folder(): Promise<FileSystemDirectoryHandle | null> {
   }
 }
 
+/** Recordings this tab has open. A lock tells other tabs to keep their hands off, and vanishes together with the tab. */
+const holds = new Map<string, () => void>();
+const LOCK = 'kurokorec-recording-';
+
+async function hold(name: string): Promise<void> {
+  if (holds.has(name) || !navigator.locks) return;
+  await new Promise<void>((resolve) => {
+    void navigator.locks.request(LOCK + name, () => new Promise<void>((release) => {
+      holds.set(name, release);
+      resolve();
+    })).catch(() => resolve());
+  });
+}
+
 export interface RecordingFile {
   name: string;
   writable: FileSystemWritableFileStream;
@@ -31,6 +45,7 @@ export async function createRecordingFile(extension: string): Promise<RecordingF
       await dir.removeEntry(name);
       return null;
     }
+    await hold(name);
     return { name, writable: await handle.createWritable(), read: () => handle.getFile() };
   } catch {
     return null;
@@ -40,18 +55,27 @@ export async function createRecordingFile(extension: string): Promise<RecordingF
 export async function readRecording(name: string): Promise<File | null> {
   const dir = await folder();
   try {
-    return dir ? await (await dir.getFileHandle(name)).getFile() : null;
+    if (!dir) return null;
+    await hold(name);
+    return await (await dir.getFileHandle(name)).getFile();
   } catch {
     return null;
   }
 }
 
-/** Deletes every recording except the named one. */
+/** Deletes every recording except the named one and those that are open in other tabs. */
 export async function sweepRecordings(keep: string | null): Promise<void> {
   const dir = await folder();
   if (!dir) return;
+  for (const [name, release] of holds)
+    if (name !== keep) {
+      release();
+      holds.delete(name);
+    }
+  const { held = [] } = (await navigator.locks?.query()) ?? {};
+  const open = new Set(held.map((lock) => lock.name));
   const names: string[] = [];
-  for await (const name of dir.keys()) if (name !== keep) names.push(name);
+  for await (const name of dir.keys()) if (name !== keep && !open.has(LOCK + name)) names.push(name);
   // One that is still being read or written stays until next time.
   await Promise.allSettled(names.map((name) => dir.removeEntry(name)));
 }

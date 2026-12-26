@@ -140,10 +140,8 @@ export const page: PageMessages = {
   app: {
     loading: '正在打开…',
     loadFailed: '应用的一部分未能加载。请检查网络后重试。',
-    retry: '重试',
     updated: '有新版本可用。',
     reload: '重新加载',
     install: '安装应用',
-    offlineReady: '现在可以离线使用了。',
   },
 };

@@ -66,7 +66,7 @@ export const app: AppMessages = {
     add: '中央に追加',
     color: '色',
     colors: ['オレンジ', '赤', '黄', '緑', '青', '白', '黒', 'ほかの色'],
-    sec: '秒',
+    seconds: (value) => `${value}秒`,
     cutHere: 'カットした部分です',
     nothingLeft: 'すべてカットすることはできません。',
     clearSelection: '選択を解除',

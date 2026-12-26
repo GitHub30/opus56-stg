@@ -17,9 +17,7 @@ import { CropPanel, CutPanel, HidePanel, MarkPanel, ratioOf, SpeedPanel } from '
 import { Player } from './player.ts';
 import { turnedSize } from './project.ts';
 import { Stage } from './Stage.tsx';
-import {
-  canRedo, canUndo, chosen, cropRatio, current, keptCount, length, project, range, redo, rename, tool, undo, type Document, type Tool,
-} from './store.ts';
+import { canRedo, canUndo, chosen, cropRatio, current, type Document, keptCount, length, project, range, redo, rename, setPoster, tool, type Tool, undo } from './store.ts';
 import { Timeline, zoom } from './Timeline.tsx';
 import { nextKept, outputDuration, toOutput } from './timeline.ts';
 
@@ -151,7 +149,9 @@ export function Editor({ onHome }: { onHome: () => void }) {
     player.seek(nextKept(project.peek().segments, 0) ?? 0);
     startAnalysis(document);
     zoom.value = 1;
+    setPoster(() => player.poster());
     return () => {
+      setPoster(null);
       player.dispose();
       stopAi();
       stopAnalysis();

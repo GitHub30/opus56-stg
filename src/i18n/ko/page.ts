@@ -140,10 +140,8 @@ export const page: PageMessages = {
   app: {
     loading: '여는 중…',
     loadFailed: '앱의 일부를 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.',
-    retry: '다시 시도',
     updated: '새 버전이 있습니다.',
     reload: '새로 고침',
     install: '앱 설치',
-    offlineReady: '이제 오프라인에서도 쓸 수 있습니다.',
   },
 };

@@ -139,11 +139,9 @@ export const page = {
   app: {
     loading: 'Opening…',
     loadFailed: 'This part of the app could not be loaded. Check your connection and try again.',
-    retry: 'Try again',
     updated: 'A new version is ready.',
     reload: 'Reload',
     install: 'Install app',
-    offlineReady: 'Ready to work offline.',
   },
 };
 
