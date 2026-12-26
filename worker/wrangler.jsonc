@@ -1,0 +1,14 @@
+{
+  // The free AI mode. Deploy it with `npm run deploy:worker`, once the key is set with
+  // `npx wrangler secret put GEMINI_API_KEY --config worker/wrangler.jsonc`.
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "kurokorec-ai",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "ALLOWANCE", "class_name": "Allowance" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Allowance"] }],
+  // Requests hold pictures of people's screens. Nothing about them is kept.
+  "observability": { "enabled": false }
+}

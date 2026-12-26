@@ -1,11 +1,8 @@
 import { signal } from '@preact/signals';
+import type { AiResults } from '../../shared/ai-tasks.ts';
 import type { Document } from '../editor/store.ts';
 
-export interface Caption {
-  title: string;
-  alt: string;
-  markdown: string;
-}
+export type Caption = AiResults['describe'];
 
 /** Texts written for a document, as long as it is open. */
 const written = signal<{ of: Document['media']; caption: Caption } | null>(null);

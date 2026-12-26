@@ -16,7 +16,15 @@ function contrast({ data }: Grey): number {
 // after scrolling by a fraction of a pixel. Something that was lost has to match better still to be taken for it again.
 const LOST = 0.3;
 const FOUND_AGAIN = 0.2;
+const BLANK = 0.5;
 const between = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+/** Largest error at which it is still the same thing. Never so large that a blank area would do. */
+function limits(patch: Grey) {
+  const detail = contrast(patch);
+  // Blank areas are everywhere.
+  if (detail < BLANK) return { limit: -1, strict: -1 };
+  return { limit: Math.min(detail * 0.6, between(detail * LOST, 5, 22)), strict: Math.min(detail * 0.4, between(detail * FOUND_AGAIN, 4, 12)) };
+}
 
 export interface Followed extends Spot {
   /** False while the patch is out of sight. The position is then where it was last expected. */
@@ -30,27 +38,25 @@ export class Tracker {
   private at: Spot;
   private moved: Spot = { x: 0, y: 0 };
   private lost = false;
-  /** Largest error at which it is still the same thing. */
-  private readonly limit: number;
-  private readonly strictLimit: number;
+  private readonly limits: { limit: number; strict: number };
+  private recentLimits: { limit: number; strict: number };
 
   constructor(private readonly engine: Pick<Engine, 'find'>, first: Grey, private readonly box: { x: number; y: number; width: number; height: number }) {
     this.original = crop(first, box.x, box.y, box.width, box.height);
     this.recent = this.original;
     this.at = { x: box.x, y: box.y };
-    const detail = contrast(this.original);
-    this.limit = between(detail * LOST, 5, 22);
-    this.strictLimit = between(detail * FOUND_AGAIN, 4, 12);
+    this.limits = this.recentLimits = limits(this.original);
   }
 
   next(image: Grey): Followed {
     let match = this.engine.find(image, this.original, this.at);
+    let { limit } = this.limits;
     // What is being followed may change bit by bit, for example while someone types into it.
-    if (match.error > this.limit / 2 && !this.lost) {
+    if (match.error > limit / 2 && !this.lost) {
       const again = this.engine.find(image, this.recent, this.at);
-      if (again.error < match.error) match = again;
+      if (again.error < match.error) [match, limit] = [again, this.recentLimits.limit];
     }
-    if (match.error > (this.lost ? this.strictLimit : this.limit)) {
+    if (match.error > (this.lost ? this.limits.strict : limit)) {
       if (!this.lost) this.at = this.leave(image);
       this.lost = true;
       return { ...this.at, seen: false };
@@ -59,8 +65,10 @@ export class Tracker {
     this.moved = { x: match.x - this.at.x, y: match.y - this.at.y };
     this.at = { x: match.x, y: match.y };
     const { width, height } = this.box;
-    if (match.x >= 0 && match.y >= 0 && match.x + width <= image.width && match.y + height <= image.height)
+    if (match.x >= 0 && match.y >= 0 && match.x + width <= image.width && match.y + height <= image.height) {
       this.recent = crop(image, match.x, match.y, width, height);
+      this.recentLimits = limits(this.recent);
+    }
     return { ...this.at, seen: true };
   }
 

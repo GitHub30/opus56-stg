@@ -10,6 +10,7 @@ import {
 } from '../ui/icons.tsx';
 import { Dialog } from '../ui/controls.tsx';
 import { AiPanel } from '../ai/AiPanel.tsx';
+import { stopAi } from '../ai/job.ts';
 import { cutTarget, keepOnly, markRange, removeChosen, split } from './actions.ts';
 import { startAnalysis, stopAnalysis } from './analysis.ts';
 import { CropPanel, CutPanel, HidePanel, MarkPanel, ratioOf, SpeedPanel } from './panels.tsx';
@@ -152,6 +153,7 @@ export function Editor({ onHome }: { onHome: () => void }) {
     zoom.value = 1;
     return () => {
       player.dispose();
+      stopAi();
       stopAnalysis();
     };
   }, [player]);

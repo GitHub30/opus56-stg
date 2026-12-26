@@ -34,15 +34,44 @@ export function change(a: Grey, b: Grey): number {
   return most / (TILE * TILE);
 }
 
-/** Mean absolute difference with the patch at (x, y). Parts outside the image are skipped; at least half must be inside. */
-function difference(image: Grey, patch: Grey, x: number, y: number, limit: number): number {
+/** A patch, and how much there is to recognise in any part of it. */
+interface Patch {
+  grey: Grey;
+  /** Distance of all pixels above and to the left from the average, one row and one column more than the patch has. */
+  detail: Uint32Array;
+}
+function prepare(grey: Grey): Patch {
+  const { width, height, data } = grey;
+  const count = width * height;
+  let sum = 0;
+  for (const value of data) sum += value;
+  const mean = Math.floor((sum + (count >> 1)) / Math.max(1, count));
+  const detail = new Uint32Array((width + 1) * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let row = 0;
+    for (let x = 0; x < width; x++) {
+      row += Math.abs(data[y * width + x] - mean);
+      detail[(y + 1) * (width + 1) + x + 1] = detail[y * (width + 1) + x + 1] + row;
+    }
+  }
+  return { grey, detail };
+}
+
+/**
+ * Mean absolute difference with the patch at (x, y). At least half of it must be inside the image. What is outside
+ * counts for half of what there is to recognise in it. Otherwise the blank margin of a patch would fit any blank edge.
+ */
+function difference(image: Grey, { grey: patch, detail }: Patch, x: number, y: number, limit: number): number {
   const left = Math.max(0, -x);
   const right = Math.min(patch.width, image.width - x);
   const top = Math.max(0, -y);
   const bottom = Math.min(patch.height, image.height - y);
-  const area = (right - left) * (bottom - top);
-  if (right <= left || bottom <= top || area * 2 < patch.width * patch.height) return Infinity;
-  const most = limit * area;
+  const full = patch.width * patch.height;
+  if (right <= left || bottom <= top || (right - left) * (bottom - top) * 2 < full) return Infinity;
+  const line = patch.width + 1;
+  const inside = detail[bottom * line + right] - detail[top * line + right] - detail[bottom * line + left] + detail[top * line + left];
+  const outside = (detail[detail.length - 1] - inside) / 2;
+  const most = limit * full - outside;
   let sum = 0;
   for (let row = top; row < bottom; row++) {
     let a = (y + row) * image.width + x + left;
@@ -53,7 +82,7 @@ function difference(image: Grey, patch: Grey, x: number, y: number, limit: numbe
     }
     if (sum > most) return Infinity;
   }
-  return sum / area;
+  return (sum + outside) / full;
 }
 
 /** Candidates kept from the coarse pass. Lines of text look alike until they are compared closely. */
@@ -62,11 +91,12 @@ const CANDIDATES = 8;
 const DISTANCE_COST = 5;
 
 /**
- * Finds `patch` in `image`. Pages scroll by any distance between two frames, so in principle the whole picture is
+ * Finds a patch in an image. Pages scroll by any distance between two frames, so in principle the whole picture is
  * searched, first at half size and then around the best candidates. How well it fits where it was limits how far it is
  * worth looking, which ends the search at once when nothing has moved. Twin of kernel/src/vision.rs.
  */
-export function find(image: Grey, patch: Grey, near: Spot): Match {
+export function find(image: Grey, grey: Grey, near: Spot): Match {
+  const patch = prepare(grey);
   const diagonal = Math.sqrt(image.width * image.width + image.height * image.height);
   const travel = (x: number, y: number) => {
     const dx = x - near.x;
@@ -78,11 +108,11 @@ export function find(image: Grey, patch: Grey, near: Spot): Match {
   if (bestCost === 0) return best;
 
   const small = halve(image);
-  const smallPatch = halve(patch);
+  const smallPatch = prepare(halve(grey));
   const reach = bestCost < DISTANCE_COST ? Math.floor((bestCost / DISTANCE_COST) * diagonal) + 1 : image.width + image.height;
   const span = (at: number, size: number, part: number) => [Math.max((at - reach) >> 1, -(part >> 1)), Math.min((at + reach) >> 1, size - (part >> 1))];
-  const [x0, x1] = span(near.x, small.width, smallPatch.width);
-  const [y0, y1] = span(near.y, small.height, smallPatch.height);
+  const [x0, x1] = span(near.x, small.width, smallPatch.grey.width);
+  const [y0, y1] = span(near.y, small.height, smallPatch.grey.height);
 
   const candidates: Match[] = [];
   let worst = Infinity;

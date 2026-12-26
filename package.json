@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "npm run typecheck && npm run build:site",
     "build:site": "vite build && vite build --ssr src/entry-server.tsx --outDir dist-ssr --emptyOutDir && node scripts/prerender.mjs",
+    "deploy:worker": "npx wrangler@4 deploy --config worker/wrangler.jsonc",
     "build:kernel": "cd kernel && cargo build --release && cp target/wasm32-unknown-unknown/release/kurokorec_kernel.wasm ../src/engine/kernel.wasm",
     "preview": "node scripts/serve.mjs",
     "test": "vitest run",

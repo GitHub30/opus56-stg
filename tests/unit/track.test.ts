@@ -61,6 +61,38 @@ describe.each([['kernel', kernel], ['reference', reference]])('following an area
     expect(Math.abs(back.y - 110)).toBeLessThanOrEqual(1);
   });
 
+  it('does not take the blank edge of the picture for a line of small print', () => {
+    // How a large screen looks once it is scaled down for the search: thin lines with much white around them. Pushed out
+    // over the lower edge until only its upper margin is left, such a line fits anywhere along that edge.
+    const random = randomizer(3);
+    const [rows, scale] = [600, 8];
+    const fine = new Uint8Array(WIDTH * rows * scale).fill(255);
+    for (let line = 0; line < 20; line++)
+      for (let x = 10; x < 110 + random() * 60; x++) {
+        const [top, bottom] = [Math.floor(random() * 2.5), 3 + Math.floor(random() * 3)];
+        if (random() < 0.4) for (let y = top * scale; y < bottom * scale; y++) fine[((line * 24 + 10) * scale + y) * WIDTH + x] = 40;
+      }
+    const at = (scroll: number): Grey => {
+      const data = new Uint8Array(WIDTH * 200);
+      for (let y = 0; y < 200; y++)
+        for (let x = 0; x < WIDTH; x++) {
+          let sum = 0;
+          for (let i = 0; i < scale; i++) sum += fine[(Math.round(scroll * scale) + y * scale + i) * WIDTH + x];
+          data[y * WIDTH + x] = Math.round(sum / scale);
+        }
+      return { width: WIDTH, height: 200, data };
+    };
+    for (const line of [3, 5, 7]) {
+      const box = { x: 4, y: line * 24 - 3, width: 118, height: 26 };
+      const tracker = new Tracker(engine, at(0), box);
+      for (let scroll = 0.5; scroll < 50; scroll += 2.5) {
+        const now = tracker.next(at(scroll));
+        expect(Math.abs(now.y - (box.y - scroll))).toBeLessThanOrEqual(1);
+        expect(now.x).toBe(box.x);
+      }
+    }
+  });
+
   it('does not mistake other text for the one it lost', () => {
     const tracker = new Tracker(engine, view(whole, 300), { x: 14, y: 60, width: 160, height: 26 });
     for (let scroll = 600; scroll < 1400; scroll += 37) expect(tracker.next(view(whole, scroll)).seen).toBe(false);

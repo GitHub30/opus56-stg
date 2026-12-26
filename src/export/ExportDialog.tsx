@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { captionFor } from '../ai/caption.ts';
+import { fastening } from '../editor/analysis.ts';
 import type { Document } from '../editor/store.ts';
 import { length, project, rename } from '../editor/store.ts';
 import { app } from '../i18n/app.ts';
 import { formatMegabytes, formatNumber } from '../i18n/index.ts';
 import { Choice, Dialog, NumberField } from '../ui/controls.tsx';
+import { copyText } from '../ui/copy.ts';
 import { clock } from '../ui/format.ts';
 import { IconCheck, IconCopy, IconDownload, IconFolder, IconShare } from '../ui/icons.tsx';
 import { toast } from '../ui/toast.tsx';
@@ -150,9 +152,11 @@ function Settings({ doc, able, onStart }: { doc: Document; able: ReadonlySet<For
         </span>
       </label>
       <FolderChoice />
+      {/* Until then something private could show next to its cover. */}
+      {fastening.value && <p class="tip tip--inside" role="status">{t.waits(formatNumber(fastening.value.done, { style: 'percent' }))}</p>}
       <div class="dialog__actions">
         <p class="muted">{clock(length.value)}</p>
-        <button type="submit" class="btn btn--primary" disabled={!able}><IconDownload size={18} />{t.start}</button>
+        <button type="submit" class="btn btn--primary" disabled={!able || fastening.value !== null}><IconDownload size={18} />{t.start}</button>
       </div>
     </form>
   );
@@ -263,7 +267,7 @@ function Finished({ doc, run, outcome, onBack }: { doc: Document; run: ExportRun
         {shareable && <button type="button" class="btn" onClick={() => void navigator.share({ files: [file] }).catch(() => undefined)}><IconShare size={18} />{t.shareFile}</button>}
         <button
           type="button" class="btn"
-          onClick={() => void navigator.clipboard.writeText(`![${alt.replace(/[[\]\\]/g, '\\$&')}](${encodeURI(file.name)})`).then(() => toast(t.copied), () => toast(t.copyFailed, { tone: 'error' }))}
+          onClick={() => copyText(`![${alt.replace(/[[\]\\]/g, '\\$&')}](${encodeURI(file.name)})`)}
         >
           <IconCopy size={18} />{t.copyMarkdown}
         </button>

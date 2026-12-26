@@ -1,4 +1,3 @@
-import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { app } from '../i18n/app.ts';
 import { formatNumber } from '../i18n/index.ts';
@@ -13,7 +12,7 @@ import { toast } from '../ui/toast.tsx';
 import {
   addOverlay, belongsTo, change, cutAll, cutTarget, editSegments, endGroup, keepOnly, removeChosen, speedUp, split, trimEnd, trimStart,
 } from './actions.ts';
-import { activity, follow, idle, idleMinimum, stillness, untouched } from './analysis.ts';
+import { fastening, follow, idle, idleMinimum, stillness, untouched } from './analysis.ts';
 import type { Player } from './player.ts';
 import {
   cropPixels, cropToRatio, flipProject, HIDE_KINDS, isHiding, MARK_KINDS, placeAt, RATIOS, turnedSize, turnProject, type HideKind, type MarkKind, type Overlay,
@@ -91,7 +90,7 @@ export function CutPanel({ player, media }: PanelProps) {
                 <span><strong>{t.cut.why[why]}</strong><span class="muted">{t.cut.parts(list.length, seconds(sum))}</span></span>
                 <button
                   type="button" class="btn btn--small"
-                  onClick={() => editSegments((s) => (why === 'manual' ? list.reduce((all, c) => restoreReasonOf(all, c.start), s) : restoreReason(s, why)))}
+                  onClick={() => editSegments((s) => restoreReason(s, why))}
                 >
                   <IconRestore size={16} />{t.restore}
                 </button>
@@ -103,8 +102,6 @@ export function CutPanel({ player, media }: PanelProps) {
     </>
   );
 }
-const restoreReasonOf = (segments: Parameters<typeof restoreReason>[0], start: number) =>
-  segments.some((s) => s.start === start && s.cut) ? restoreReason(segments, 'manual') : segments;
 
 export function CropPanel({ media }: PanelProps) {
   const t = app.value.editor;
@@ -175,27 +172,24 @@ const KIND_ICONS: Record<Overlay['kind'], typeof IconHide> = {
   mosaic: IconHide, blur: IconBlur, fill: IconFill, text: IconText, arrow: IconArrow, frame: IconFrame, spotlight: IconSpotlight,
 };
 
-/** An area that is being followed right now. */
-const following = signal<{ id: string; done: number; stop: () => void } | null>(null);
-
 export async function followOverlay(overlay: Overlay, time: number): Promise<number | null> {
-  following.peek()?.stop();
+  fastening.peek()?.stop();
   const control = new AbortController();
   const at = Math.min(Math.max(time, overlay.start), Math.max(overlay.start, overlay.end - 0.01));
   const rect = placeAt(overlay, at);
-  following.value = { id: overlay.id, done: 0, stop: () => control.abort() };
-  const found = await follow(project.peek(), rect, at, overlay.start, overlay.end, (done) => {
-    if (following.peek()?.id === overlay.id) following.value = { ...following.peek()!, done };
-  }, control.signal);
-  if (following.peek()?.id === overlay.id) following.value = null;
+  const progress = (done: number) => void (fastening.value = { id: overlay.id, done, stop: () => control.abort() });
+  progress(0);
+  const span = { time: at, from: overlay.start, to: overlay.end, before: overlay.start, after: overlay.end };
+  const found = await follow(project.peek(), [rect], span, progress, control.signal);
+  if (fastening.peek()?.id === overlay.id) fastening.value = null;
   if (control.signal.aborted) return null;
   if (!found) {
     toast(app.value.editor.follow.failed, { tone: 'error' });
     return null;
   }
   // The offsets are counted from where the area was when the search began.
-  change(overlay.id, { x: rect.x, y: rect.y, path: found.path });
-  return found.seen;
+  change(overlay.id, { x: rect.x, y: rect.y, path: found[0].path });
+  return found[0].seen;
 }
 
 function TimeRange({ overlay, player, media }: PanelProps & { overlay: Overlay }) {
@@ -217,8 +211,8 @@ function TimeRange({ overlay, player, media }: PanelProps & { overlay: Overlay }
 
 function Follow({ overlay, player }: { overlay: Overlay; player: Player }) {
   const t = app.value.editor.follow;
-  const now = following.value?.id === overlay.id ? following.value : null;
-  if (now)
+  const now = fastening.value;
+  if (now?.id === overlay.id)
     return (
       <div class="stack" role="status">
         <p class="fine">{t.working(formatNumber(now.done, { style: 'percent' }))}</p>
@@ -230,6 +224,8 @@ function Follow({ overlay, player }: { overlay: Overlay; player: Player }) {
     <div class="stack">
       <button
         type="button" class="btn"
+        // Covers of the AI are being fastened, which must not be cut short.
+        disabled={now !== null && now.id === null}
         onClick={async () => {
           const seen = await followOverlay(overlay, player.time.peek());
           if (seen !== null) toast(seen > 0.995 ? t.done : t.partly(formatNumber(seen, { style: 'percent' })));
@@ -354,12 +350,13 @@ export function SpeedPanel({ player }: PanelProps) {
     <>
       <Section title={t.speed.idle}>
         {ranges === null
-          ? <p class="fine" role="status">{activity.value ? t.speed.looking : t.speed.looking}</p>
+          ? <p class="fine" role="status">{t.speed.looking}</p>
           : <p>{left > 0.05 ? t.speed.found(ranges.length, seconds(left)) : applied ? t.speed.done : t.speed.none}</p>}
         <Choice
           label={t.speed.counts} value={stillness.value} onChange={(value) => (stillness.value = value)}
-          options={[{ value: 'frozen', label: t.speed.frozen }, { value: 'pointer', label: t.speed.pointer }]}
+          options={[{ value: 'frozen', label: t.speed.frozen }, { value: 'small', label: t.speed.small }]}
         />
+        {stillness.value === 'small' && <p class="fine">{t.speed.smallHint}</p>}
         <Slider
           label={t.speed.longer} value={idleMinimum.value} min={0.5} max={5} step={0.5} show={seconds(idleMinimum.value)}
           onInput={(value) => (idleMinimum.value = value)}
