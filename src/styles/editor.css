@@ -135,7 +135,8 @@ progress:indeterminate::-moz-progress-bar { background: transparent; }
 .tl__activity { inset-inline: 0; width: 100%; max-width: none; background: light-dark(rgb(255 255 255 / 60%), rgb(0 0 0 / 60%)); pointer-events: none; }
 .tl__activity path { fill: var(--ink); opacity: 0.55; }
 .tl__range { position: absolute; top: 20px; height: 64px; border: 2px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, transparent, var(--accent) 24%); }
-.tl__grip, .tl__edge { position: absolute; width: 28px; cursor: ew-resize; }
+/* Above the playhead, which stands at the very beginning at first. It can still be taken by its knob. */
+.tl__grip, .tl__edge { position: absolute; z-index: 1; width: 28px; cursor: ew-resize; }
 .tl__grip { top: -2px; bottom: -2px; margin-left: -14px; }
 .tl__grip--start { left: 0; } .tl__grip--end { left: 100%; }
 .tl__grip::before { content: ''; position: absolute; inset: 0 9px; border-radius: 5px; background: var(--accent); }

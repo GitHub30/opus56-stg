@@ -22,6 +22,8 @@ const RATES = [60, 50, 30, 25, 20, 15, 12, 10, 8, 5];
 
 /** Megabytes with as many digits as matter next to a limit. */
 const megabytes = (bytes: number) => formatMegabytes(bytes, bytes < 100 * MB ? 2 : 0);
+/** A limit the way it was given, 10 MB or 0.25 MB. */
+const limitText = (bytes: number) => formatMegabytes(bytes, [0, 1].find((digits) => Math.round(bytes) % (MB / 10 ** digits) === 0) ?? 2);
 
 export function ExportDialog({ document: doc, onClose }: { document: Document; onClose: () => void }) {
   const t = app.value.export;
@@ -98,7 +100,7 @@ function Settings({ doc, able, onStart }: { doc: Document; able: ReadonlySet<For
           <label class="target">
             <input type="radio" name="target" checked={now.target === 'custom'} onChange={() => pick('custom')} />
             <strong>{t.custom}</strong>
-            <span>{formatMegabytes(now.custom * MB, now.custom % 1 ? 1 : 0)}</span>
+            <span>{limitText(now.custom * MB)}</span>
           </label>
           <label class="target">
             <input type="radio" name="target" checked={now.target === 'none'} onChange={() => pick('none')} />
@@ -197,7 +199,7 @@ function Attempts({ run }: { run: ExportRun }) {
           <span>{a.fits ? '' : '≈ '}{megabytes(a.bytes)}<small>{a.width}×{a.height}, {formatNumber(a.fps, { maximumFractionDigits: 1 })} fps</small></span>
         </div>
       ))}
-      <span class="search__limit">{t.limit} {formatMegabytes(limit, limit % MB ? 1 : 0)}</span>
+      <span class="search__limit">{t.limit} {limitText(limit)}</span>
     </div>
   );
 }
@@ -247,7 +249,7 @@ function Finished({ doc, run, outcome, onBack }: { doc: Document; run: ExportRun
       </div>
       <p class="export__size" role="status">
         <strong>{megabytes(result.bytes)}</strong>{' '}
-        {limit !== null && <span>{t.share(formatNumber(Math.floor((result.bytes / limit) * 1000) / 1000, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }), formatMegabytes(limit, limit % MB ? 1 : 0))}</span>}
+        {limit !== null && <span>{t.share(formatNumber(Math.floor((result.bytes / limit) * 1000) / 1000, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }), limitText(limit))}</span>}
         <span class="muted">{result.width} × {result.height} px, {formatNumber(result.fps, { maximumFractionDigits: 1 })} fps, {clock(outcome.duration)}</span>
       </p>
       {limit !== null && result.quality >= 1 && result.bytes < limit * 0.9 && <p class="fine">{t.roomLeft}</p>}

@@ -67,27 +67,33 @@ async function survey({ id, thumbs, thumbHeight }: Extract<AnalyzeRequest, { typ
   let index = 0;
   let nextThumb = 0;
   let reported = performance.now();
-  for await (const frame of file.framesAt(times)) {
-    if (stopped.has(id)) return void frame?.close();
-    if (frame) {
-      frame.draw(look, width, height);
-      values[index] = novelty.next(engine.grey(look.getImageData(0, 0, width, height).data, width, height));
-      if (index >= nextThumb) {
-        const thumb = new OffscreenCanvas(thumbWidth, thumbHeight);
-        const context = thumb.getContext('2d')!;
-        context.imageSmoothingQuality = 'high';
-        frame.draw(context, thumbWidth, thumbHeight);
-        const image = thumb.transferToImageBitmap();
-        reply({ type: 'thumb', id, time: times[index], image }, [image]);
-        nextThumb += count / thumbs;
+  try {
+    for await (const frame of file.framesAt(times)) {
+      if (stopped.has(id)) return void frame?.close();
+      if (frame) {
+        frame.draw(look, width, height);
+        values[index] = novelty.next(engine.grey(look.getImageData(0, 0, width, height).data, width, height));
+        if (index >= nextThumb) {
+          const thumb = new OffscreenCanvas(thumbWidth, thumbHeight);
+          const context = thumb.getContext('2d')!;
+          context.imageSmoothingQuality = 'high';
+          frame.draw(context, thumbWidth, thumbHeight);
+          const image = thumb.transferToImageBitmap();
+          reply({ type: 'thumb', id, time: times[index], image }, [image]);
+          nextThumb += count / thumbs;
+        }
+        frame.close();
       }
-      frame.close();
+      index++;
+      if (performance.now() - reported > 700) {
+        reported = performance.now();
+        reply({ type: 'activity', id, rate, values: values.slice(0, index), complete: false });
+      }
     }
-    index++;
-    if (performance.now() - reported > 700) {
-      reported = performance.now();
-      reply({ type: 'activity', id, rate, values: values.slice(0, index), complete: false });
-    }
+  } catch (error) {
+    console.warn('Only the beginning could be looked at:', error);
+    // Nobody should cut a part because nothing is known about it.
+    values.fill(255, index);
   }
   reply({ type: 'activity', id, rate, values, complete: true });
 }

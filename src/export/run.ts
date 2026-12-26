@@ -41,7 +41,8 @@ export class ExportRun {
       else this.end({ ok: false, problem: data.problem });
     };
     this.worker.onerror = (event) => {
-      console.warn(event.message);
+      // Without a message when the script could not even be loaded.
+      console.warn('The export stopped:', event.message);
       this.end({ ok: false, problem: 'broken' });
     };
     const workers = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));

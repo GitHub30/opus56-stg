@@ -114,7 +114,7 @@ export class Recorder {
       finishFile: async () => stored
         ? { file: (await stored.read()).slice(0, undefined, type), stored: stored.name }
         : { file: new Blob([memory!.buffer!], { type }), stored: null },
-      discardFile: async () => stored?.writable.abort(),
+      discardFile: async () => stored?.discard(),
     });
     await output.start();
     return recorder;

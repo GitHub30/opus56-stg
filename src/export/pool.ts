@@ -5,6 +5,8 @@ export class Pool<Job, Result> {
   private readonly busy: number[];
   private next = 0;
   private free: (() => void)[] = [];
+  /** A worker whose script could not be loaded says so once, and nothing that is sent to it is ever answered. */
+  private broken: Error | null = null;
 
   constructor(create: () => Worker, count: number) {
     this.workers = Array.from({ length: count }, (_, w) => {
@@ -19,8 +21,8 @@ export class Pool<Job, Result> {
       };
       worker.onerror = (event) => {
         event.preventDefault();
-        const error = new Error(event.message || 'A worker stopped');
-        for (const job of this.waiting.values()) job.reject(error);
+        this.broken = new Error(event.message || 'A worker stopped');
+        for (const job of this.waiting.values()) job.reject(this.broken);
         this.waiting.clear();
         for (const go of this.free.splice(0)) go();
       };
@@ -31,10 +33,11 @@ export class Pool<Job, Result> {
 
   /** Resolves when there is room for another job, so frames do not pile up in memory. */
   async room(): Promise<void> {
-    while (this.busy.reduce((a, b) => a + b, 0) >= this.workers.length * 2) await new Promise<void>((resolve) => this.free.push(resolve));
+    while (!this.broken && this.busy.reduce((a, b) => a + b, 0) >= this.workers.length * 2) await new Promise<void>((resolve) => this.free.push(resolve));
   }
 
   run(job: Job, transfer: Transferable[]): Promise<Result> {
+    if (this.broken) return Promise.reject(this.broken);
     const id = this.next++;
     const w = this.busy.indexOf(Math.min(...this.busy));
     this.busy[w]++;

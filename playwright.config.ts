@@ -19,7 +19,11 @@ export default defineConfig({
     viewport: { width: 1280, height: 800 },
     // Only the tests that are about it use the service worker. Requests it answers cannot be watched or changed.
     serviceWorkers: 'block',
-    launchOptions: { executablePath: !existsSync(chromium.executablePath()) && existsSync(READY) ? READY : undefined },
+    launchOptions: {
+      executablePath: !existsSync(chromium.executablePath()) && existsSync(READY) ? READY : undefined,
+      // A camera and a microphone that are not there, and that nobody has to allow.
+      args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    },
   },
   webServer: { command: 'node scripts/serve.mjs', env: { PORT: String(PORT) }, port: PORT, reuseExistingServer: !process.env.CI },
 });

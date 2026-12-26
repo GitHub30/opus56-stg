@@ -32,6 +32,8 @@ const TRIES = 2;
 /** Workers that decode and draw the result, each a different stretch of it. The frames come out in order. */
 export class Drawers {
   private readonly all = new Set<Worker>();
+  /** Workers whose script could not be loaded. They say so once, which may be before there is anything to draw. */
+  private readonly dead = new WeakMap<Worker, string>();
   private readonly idle: Worker[];
   private next = 1;
   /** Settled once, because graphics cards and processors do not draw exactly the same colours. */
@@ -51,6 +53,10 @@ export class Drawers {
   private create(): Worker {
     const worker = new Worker(new URL('./draw.worker.ts', import.meta.url), { type: 'module' });
     this.all.add(worker);
+    worker.addEventListener('error', (event) => {
+      event.preventDefault();
+      this.dead.set(worker, event.message || 'A worker stopped');
+    });
     worker.postMessage({ type: 'open', files: this.files, project: this.project, kernel: this.kernel } satisfies DrawOrder);
     return worker;
   }
@@ -58,6 +64,7 @@ export class Drawers {
   private tryGpu(size: Size, fps: number): Promise<boolean> {
     const id = this.next++;
     const [worker] = this.idle;
+    if (this.dead.has(worker)) return Promise.resolve(false);
     return new Promise((resolve) => {
       worker.onmessage = ({ data }: MessageEvent<DrawReply>) => {
         if (data.id === id && 'gpu' in data) resolve(data.gpu);
@@ -84,10 +91,8 @@ export class Drawers {
         if (++work.received === work.to - work.from) start(work.worker);
         work.wake?.();
       };
-      work.worker.onerror = (event) => {
-        event.preventDefault();
-        failed(work, event.message || 'A worker stopped');
-      };
+      work.worker.onerror = () => failed(work, this.dead.get(work.worker)!);
+      if (this.dead.has(work.worker)) return failed(work, this.dead.get(work.worker)!);
       tell(work, { type: 'draw', id: work.id, size, fps, gpu, ahead: memory / this.count, from: work.from + work.received, to: work.to });
     };
 

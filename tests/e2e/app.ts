@@ -143,10 +143,15 @@ export async function look(page: Page, bytes: Buffer, type: string, at: number[]
     let tone: number | null = null;
     try {
       const sound = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(raw.buffer.slice(0));
-      const wave = sound.getChannelData(0).subarray(12000, sound.length - 12000);
-      let crossings = 0;
-      for (let i = 1; i < wave.length; i++) if (wave[i - 1] < 0 && wave[i] >= 0) crossings++;
-      tone = Math.round((crossings / wave.length) * sound.sampleRate);
+      const wave = sound.getChannelData(0);
+      // The median of short pieces, so one hiccup of a busy computer does not count.
+      const [piece, found] = [sound.sampleRate / 10, [] as number[]];
+      for (let from = 0; from + piece <= wave.length; from += piece) {
+        let crossings = 0;
+        for (let i = from + 1; i < from + piece; i++) if (wave[i - 1] < 0 && wave[i] >= 0) crossings++;
+        found.push(crossings * 10);
+      }
+      tone = found.sort((a, b) => a - b)[Math.floor(found.length / 2)];
     } catch {
       // No sound in it.
     }

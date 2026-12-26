@@ -23,7 +23,13 @@ const searches = new Map<number, { progress: (done: number) => void; resolve: (r
 
 const ask = (message: AnalyzeRequest) => worker?.postMessage(message);
 
-export function startAnalysis({ files, media }: Document) {
+const giveUp = () => {
+  for (const { resolve } of searches.values()) resolve(null);
+  searches.clear();
+};
+
+export function startAnalysis(document: Document, again = false) {
+  const { files, media } = document;
   stopAnalysis();
   const mine = new Worker(new URL('../media/analyze.worker.ts', import.meta.url), { type: 'module' });
   worker = mine;
@@ -37,6 +43,14 @@ export function startAnalysis({ files, media }: Document) {
       searches.delete(data.id);
     }
   };
+  // Its script could not be loaded, or it ran into something nobody thought of.
+  mine.onerror = (event) => {
+    event.preventDefault();
+    if (worker !== mine) return;
+    console.warn('The footage is not looked at:', event.message);
+    if (!again) startAnalysis(document, true);
+    else stopAnalysis();
+  };
   ask({ type: 'open', files });
   ask({ type: 'survey', id: nextId++, thumbs: Math.min(MOST_THUMBS, Math.max(16, Math.ceil(media.duration * 4))), thumbHeight: THUMB_HEIGHT });
 }
@@ -47,8 +61,7 @@ export function stopAnalysis() {
   for (const { image } of thumbs.peek()) image.close();
   thumbs.value = [];
   activity.value = null;
-  for (const { resolve } of searches.values()) resolve(null);
-  searches.clear();
+  giveUp();
   fastening.value = null;
 }
 

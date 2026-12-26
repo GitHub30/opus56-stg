@@ -28,11 +28,18 @@ async function hold(name: string): Promise<void> {
   });
 }
 
+function release(name: string) {
+  holds.get(name)?.();
+  holds.delete(name);
+}
+
 export interface RecordingFile {
   name: string;
   writable: FileSystemWritableFileStream;
   /** Call once the writable is closed. */
   read(): Promise<File>;
+  /** Stops writing and leaves nothing behind. */
+  discard(): Promise<void>;
 }
 
 export async function createRecordingFile(extension: string): Promise<RecordingFile | null> {
@@ -46,7 +53,13 @@ export async function createRecordingFile(extension: string): Promise<RecordingF
       return null;
     }
     await hold(name);
-    return { name, writable: await handle.createWritable(), read: () => handle.getFile() };
+    const writable = await handle.createWritable();
+    const discard = async () => {
+      await writable.abort().catch(() => undefined);
+      release(name);
+      await dir.removeEntry(name);
+    };
+    return { name, writable, read: () => handle.getFile(), discard };
   } catch {
     return null;
   }
@@ -67,11 +80,7 @@ export async function readRecording(name: string): Promise<File | null> {
 export async function sweepRecordings(keep: string | null): Promise<void> {
   const dir = await folder();
   if (!dir) return;
-  for (const [name, release] of holds)
-    if (name !== keep) {
-      release();
-      holds.delete(name);
-    }
+  for (const name of [...holds.keys()]) if (name !== keep) release(name);
   const { held = [] } = (await navigator.locks?.query()) ?? {};
   const open = new Set(held.map((lock) => lock.name));
   const names: string[] = [];
