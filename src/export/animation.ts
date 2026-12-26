@@ -6,6 +6,7 @@ import type { PictureReel } from './reel.ts';
 import { GifWriter } from './gif/writer.ts';
 import { ApngWriter } from './png.ts';
 import { Pool } from './pool.ts';
+import { Outlook, type Rhythm } from './search.ts';
 import { WebpWriter } from './webp.ts';
 
 export type AnimationFormat = 'gif' | 'webp' | 'apng';
@@ -15,6 +16,8 @@ export interface AnimationOutcome {
   file: Blob | null;
   /** Size of the file, or a forecast. */
   bytes: number;
+  /** A better forecast once more is known about the clip. */
+  again?(): number;
   /** Pictures in the file. Fewer than drawn, because ones that show no change are joined with the one before. */
   frames: number;
 }
@@ -107,14 +110,9 @@ function alignEven(delta: Delta): Delta {
   return { x: delta.x - left, y: delta.y - top, width, height, colors, mask, changed: delta.changed };
 }
 
-/** Once this much is over the limit there is no point in going on. */
-const HOPELESS = 1.06;
-
-/** What the whole file would weigh, judged by the part that is done. The first frame is a full picture, so it is counted apart. */
-export const forecast = (first: number, rest: number, done: number): number => (done > 0 ? first + rest / done : Infinity);
-
 export class AnimationEncoder {
   private readonly pool: Pool<FrameJob, FrameResult>;
+  private rhythm: Rhythm | null = null;
 
   constructor(private readonly engine: Engine, private readonly format: AnimationFormat, workers: number) {
     this.pool = new Pool(() => new Worker(new URL('./frame.worker.ts', import.meta.url), { type: 'module' }), workers);
@@ -129,9 +127,8 @@ export class AnimationEncoder {
     let writer!: ReturnType<Recipe['open']>;
     let writing: Promise<unknown> = Promise.resolve();
     let failure: { error: unknown } | null = null;
-    let firstBytes = 0;
+    const outlook = new Outlook(limit, this.rhythm);
     let frames = 0;
-    let hopeless = 0;
 
     // Lengths are whole ticks. Rounding when each frame starts, not how long it lasts, keeps the total right.
     let clock = 0;
@@ -139,6 +136,7 @@ export class AnimationEncoder {
 
     const flush = async () => {
       if (!pending) return;
+      const until = Math.min(1, clock / reel.duration);
       const { delta, from } = pending;
       const { x, y, width, height, colors, mask } = delta;
       // Browsers slow down GIF frames that are shorter than two hundredths of a second.
@@ -148,7 +146,8 @@ export class AnimationEncoder {
       writing = Promise.all([encoded, writing]).then(([result]) => {
         writer.add({ x, y, width, height }, Math.min(longest, length), result);
         for (length -= longest; length > 0; length -= longest) writer.hold(Math.min(longest, length));
-        if (frames++ === 0) firstBytes = writer.size;
+        frames++;
+        outlook.add(writer.size, until);
       });
       writing.catch((error: unknown) => (failure ??= { error }));
     };
@@ -162,15 +161,8 @@ export class AnimationEncoder {
         pending = { delta: even ? alignEven(delta) : delta, from: Math.round(clock * ticks) };
       }
       clock += duration;
-      const done = (index + 1) / count;
-      progress(done * 0.98);
-      if (frames > 0 && done > 0.12) {
-        // One busy moment is not proof. Be clearly over for a while, or already over in fact.
-        const expected = forecast(firstBytes, writer.size - firstBytes, done);
-        hopeless = expected > limit * HOPELESS * (1 + (1 - done) * 0.35) ? hopeless + 1 : 0;
-        if (writer.size > limit || (hopeless > 6 && done > 0.25)) return false;
-      }
-      return true;
+      progress(((index + 1) / count) * 0.98);
+      return !outlook.lost;
     }).finally(() => shown.free());
 
     const whole = clock > reel.duration - 0.5 / reel.fps;
@@ -178,7 +170,11 @@ export class AnimationEncoder {
     await writing.catch(() => undefined);
     if (failure) throw (failure as { error: unknown }).error;
     if (cancelled()) return { file: null, bytes: Infinity, frames };
-    if (!whole) return { file: null, bytes: Math.max(limit * 1.01, forecast(firstBytes, writer.size - firstBytes, clock / reel.duration)), frames };
+    if (!whole) {
+      const again = () => outlook.total(this.rhythm);
+      return { file: null, bytes: Math.max(limit * 1.03, again()), again, frames };
+    }
+    this.rhythm = outlook.learn();
     progress(1);
     const file = writer.finish();
     return { file, bytes: file.size, frames };

@@ -78,7 +78,7 @@ function Settings({ doc, able, onStart }: { doc: Document; able: ReadonlySet<For
     choose({ target, format: next.includes(now.format) ? now.format : next[0] });
   };
   return (
-    <form
+    <form noValidate
       class="export__body"
       onSubmit={(event) => {
         event.preventDefault();

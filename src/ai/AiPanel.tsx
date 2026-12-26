@@ -310,11 +310,10 @@ function SendDialog({ document }: { document: Document }) {
         </div>
       ) : (
         <div class="export__body">
-          <p>
-            {sent > 0 ? t.pictures(sent) : task === 'edit' ? t.onlyWish : ''} {task === 'edit' && sent > 0 && t.wish} <span class="muted">{t.select}</span>
-          </p>
-          <Pictures shots={shots} out={out} />
+          <p>{sent > 0 ? t.pictures(sent) : task === 'edit' ? t.onlyWish : ''} {task === 'edit' && sent > 0 && t.wish}</p>
           <p class="fine">{own ? t.own : t.free} {t.adults}</p>
+          <p class="fine">{t.select}</p>
+          <Pictures shots={shots} out={out} />
           <label class="check"><input type="checkbox" checked={again} onChange={(event) => setAgain(event.currentTarget.checked)} />{t.trust}</label>
           <div class="dialog__actions">
             <button type="button" class="btn btn--quiet" onClick={closeJob}>{t.cancel}</button>
