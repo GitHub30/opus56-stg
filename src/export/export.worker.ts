@@ -9,7 +9,7 @@ import { isVideo } from './limits.ts';
 import { guessRhythm, type Rhythm } from './outlook.ts';
 import { PictureReel } from './reel.ts';
 import { search, type Trial, type Weighed } from './search.ts';
-import { BITRATE_SLOPE, overhead, planVideo, QUANTIZER_STEP, VideoEncoding } from './video.ts';
+import { flawless, habitsOf, overhead, planVideo, VideoEncoding } from './video.ts';
 import { type Attempt, ExportError, type ExportReply, type ExportRequest } from './types.ts';
 
 const send = (message: ExportReply) => postMessage(message);
@@ -93,8 +93,6 @@ async function exportAnimation(job: ExportRequest, media: MediaFile, format: Ani
 const SMALLEST_WIDTH = 120;
 const FIRST_WIDTH = 1280;
 const FIRST_VIDEO_WIDTH = 1920;
-/** Beyond this, loss is hard to see even when looking for it. */
-const EXACT_QUALITY = 0.85;
 
 /** Fast-forwarded parts can fill more frames per second than the recording has. */
 const fastest = (job: ExportRequest) => Math.max(1, ...job.project.segments.filter((s) => !s.cut).map((s) => s.speed));
@@ -111,10 +109,9 @@ async function exportVideo(job: ExportRequest, media: MediaFile, container: 'mp4
   if (room < 4000) throw new ExportError('too-big');
 
   const encoding = new VideoEncoding(media, project, plan, await foresee(job, media));
-  let number = 0;
-  const weigh = async (trial: Trial, exact: boolean): Promise<Weighed<Made>> => {
+  const weigh = async (trial: Trial, number: number): Promise<Weighed<Made>> => {
     const size = sizeOf(trial.scale);
-    const { file, bytes: pictures, again, frames, perfect, least } = await encoding.encode(size, trial.fps, trial.quality, exact, room, progressFor(++number));
+    const { file, bytes: pictures, again, frames, perfect, least } = await encoding.encode(size, trial.fps, trial.quality, room, progressFor(number));
     const bytes = file?.size ?? pictures;
     const attempt: Attempt = { number, bytes, fits: file !== null && bytes <= (settings.limit ?? Infinity), ...size, fps: trial.fps, quality: perfect ? 1 : trial.quality };
     send({ type: 'attempt', attempt });
@@ -123,15 +120,12 @@ async function exportVideo(job: ExportRequest, media: MediaFile, container: 'mp4
     return { bytes: bytes - rest, complete: file !== null, again, perfect, least, made: file ? { file, attempt, frames } : undefined };
   };
   let result: Made | undefined;
-  if (settings.limit === null) result = (await weigh({ scale: 1, fps, quality: plan.exact ? EXACT_QUALITY : 1 }, plan.exact)).made;
+  if (settings.limit === null) result = (await weigh({ scale: 1, fps, quality: flawless(plan) }, 1)).made;
   else {
-    const common = {
-      limit: room, fps, priority: settings.priority, minScale: Math.min(1, SMALLEST_WIDTH / whole.width),
-      firstScale: Math.min(1, FIRST_VIDEO_WIDTH / whole.width),
-    };
-    // Ordinary recordings fit like this, and are sharp from the first frame on. Restless ones do better with a bitrate.
-    const found = (plan.exact && (await search<Made>({ ...common, whole: true, firstQuality: EXACT_QUALITY, step: QUANTIZER_STEP, weigh: (trial) => weigh(trial, true) })))
-      || (await search<Made>({ ...common, firstQuality: encoding.firstQuality(sizeOf(common.firstScale), fps, room), slope: BITRATE_SLOPE, weigh: (trial) => weigh(trial, false) }));
+    const found = await search<Made>({
+      limit: room, fps, priority: settings.priority, minScale: Math.min(1, SMALLEST_WIDTH / whole.width), firstScale: Math.min(1, FIRST_VIDEO_WIDTH / whole.width),
+      ...habitsOf(plan), weigh,
+    });
     if (!found) throw new ExportError('too-big');
     result = found.made;
   }

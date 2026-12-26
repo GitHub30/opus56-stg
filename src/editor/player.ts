@@ -65,7 +65,8 @@ export class Player {
   paint() {
     if (!this.canvas || !this.frame) return;
     const context = this.canvas.getContext('2d', { alpha: false })!;
-    renderFrame(context, this.frame, this.project.peek(), this.media, { cropped: this.cropped.peek(), time: this.time.peek() });
+    // In motion, being on time counts for more than fine lines.
+    renderFrame(context, this.frame, this.project.peek(), this.media, { cropped: this.cropped.peek(), time: this.time.peek(), quick: this.playing.peek() });
   }
 
   private show(frame: Frame, time: number) {
@@ -117,8 +118,10 @@ export class Player {
 
   pause() {
     this.run++;
-    this.playing.value = false;
     this.sound?.stop();
+    if (!this.playing.peek()) return;
+    this.playing.value = false;
+    this.paint();
   }
 
   /** One frame back or forth, skipping what is cut. */

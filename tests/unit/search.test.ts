@@ -112,9 +112,11 @@ describe('size search', () => {
       for (let i = 1; i < list.length; i++) expect(shapes[i]).toBeLessThanOrEqual(shapes[i - 1] + 1e-9);
       expect(list.length).toBeLessThan(600);
     }
-    const whole = choices({ fps: 30, priority: 'balanced', minScale: 0.1, firstScale: 0.5, whole: true, step: 1 / 51 });
-    expect(new Set(whole.map((c) => c.fps))).toEqual(new Set([30]));
-    expect(Math.min(...whole.map((c) => c.scale))).toBeCloseTo(0.5);
+    // Where the picture looks good for longer, it stays whole for longer.
+    const list = choices({ fps: 30, priority: 'balanced', minScale: 0.1, shrinkBelow: 17 / 51, step: 1 / 51 });
+    const first = list.findIndex((c) => c.scale < 1 || c.fps < 30);
+    expect(list[first - 1].quality * 51).toBeCloseTo(17);
+    expect(list[first].quality * 51).toBeCloseTo(23);
   });
 
   it('copes with clips that keep to no rule and with forecasts that are far off', async () => {
@@ -278,7 +280,7 @@ describe('size search with video encoders', () => {
     const seen: string[] = [];
     let known = false;
     const best = await search({
-      limit: 1000, fps: 30, priority: 'balanced', minScale: 0.1, firstQuality: 1, whole: true,
+      limit: 1000, fps: 30, priority: 'balanced', minScale: 0.1, firstQuality: 1,
       weigh: async ({ quality }) => {
         const bytes = 1050 * Math.exp(1.5 * (quality - 1));
         seen.push(quality.toFixed(2));
@@ -292,17 +294,91 @@ describe('size search with video encoders', () => {
     expect(seen.length).toBeLessThanOrEqual(5);
   });
 
-  it('can be told to leave the picture as large as it is', async () => {
-    const shapes = new Set<number>();
-    const run = (bytes: number) => search({
-      limit: 1000, fps: 30, priority: 'balanced', minScale: 0.1, firstQuality: 0.85, step: 1 / 51, whole: true,
-      weigh: async ({ quality, scale }) => {
-        shapes.add(scale);
-        return { bytes: bytes * Math.exp(2.3 * (quality - 1)), complete: true };
+  it('settles the shape and turns to the quality when sizes jump from one shape to the next', async () => {
+    const random = randomizer(5);
+    const shares = { jumpy: [] as number[], plain: [] as number[] };
+    let [tries, most] = [0, 0];
+    const count = 300;
+    for (let i = 0; i < count; i++) {
+      const seed = random();
+      // Up to a third more or less, as nobody can tell before.
+      const jump = ({ scale, fps }: Trial) => Math.exp((randomizer(Math.round((seed + scale * 7 + fps * 3) * 1e6))() - 0.5) * 0.55);
+      const [whole, growth] = [1e6 * 1.5 ** (1 + random() * 6), 1.2 + random() * 3.5];
+      // Now and then, more quality even makes a file smaller.
+      const waver = (quality: number) => 1 + 0.02 * Math.sin(quality * 90 + seed * 6);
+      const sizeOf = (trial: Trial) => whole * jump(trial) * waver(trial.quality) * trial.scale ** 1.7 * (trial.fps / 30) ** 0.75 * Math.exp(growth * (trial.quality - 1));
+      for (const jumpy of [true, false]) {
+        let number = 0;
+        const seen = new Set<string>();
+        const best = await search({
+          limit: 1e6, fps: 30, priority: (['sharp', 'balanced', 'smooth'] as const)[i % 3], minScale: 0.1, firstQuality: 1, slope: 2.8, jumpy,
+          weigh: async (trial) => {
+            number++;
+            seen.add(JSON.stringify(trial));
+            const bytes = sizeOf(trial);
+            // What is far too big is given up with a rough forecast.
+            return bytes > 1.25e6 ? { bytes: Math.max(1.03e6, bytes * (0.8 + random() * 0.4)), complete: false } : { bytes, complete: true };
+          },
+        });
+        expect(best!.bytes).toBeLessThanOrEqual(1e6);
+        expect(best!.bytes).toBe(sizeOf(best!.trial));
+        expect(seen.size).toBe(number);
+        if (jumpy) [tries, most] = [tries + number, Math.max(most, number)];
+        if (best!.trial.quality < 0.99 || best!.trial.scale < 1) shares[jumpy ? 'jumpy' : 'plain'].push(best!.bytes / 1e6);
+      }
+    }
+    const tenth = (all: number[]) => all.sort((a, b) => a - b)[Math.floor(all.length / 10)];
+    expect(tenth(shares.jumpy)).toBeGreaterThan(0.92);
+    expect(tenth(shares.jumpy)).toBeGreaterThan(tenth(shares.plain) + 0.03);
+    expect(tries / count).toBeLessThan(6);
+    expect(most).toBeLessThanOrEqual(11);
+  });
+
+  it('goes on from more quality even where that made the file smaller', async () => {
+    const seen: number[] = [];
+    const best = await search({
+      limit: 1000, fps: 30, priority: 'balanced', minScale: 0.1, firstQuality: 0.6, jumpy: true,
+      weigh: async ({ quality }) => {
+        seen.push(quality);
+        return { bytes: quality < 0.7 ? 880 : quality < 0.85 ? 870 : 950, complete: true };
       },
     });
-    expect((await run(5000))!.trial.quality).toBeLessThan(0.35);
-    expect(await run(30_000)).toBeNull();
-    expect([...shapes]).toEqual([1]);
+    expect(best!.bytes).toBe(950);
+    expect(new Set(seen).size).toBe(seen.length);
+  });
+
+  it('rather enlarges a small picture than making it better and better', async () => {
+    // Firefox was seen to take next to no notice of the quality, and to save less with a smaller picture than others do.
+    for (const response of [0.3, 0.5, 1]) {
+      let number = 0;
+      const best = await search({
+        limit: 1000, fps: 30, priority: 'balanced', minScale: 0.1, firstQuality: 1, slope: 2.8, jumpy: true,
+        weigh: async ({ scale, fps }) => {
+          number++;
+          return { bytes: 1280 * (scale ** 1.7 * (fps / 30) ** 0.75) ** response, complete: true };
+        },
+      });
+      expect(best!.bytes, `${response}`).toBeGreaterThan(900);
+      expect(best!.bytes, `${response}`).toBeLessThanOrEqual(1000);
+      expect(best!.trial.quality, `${response}`).toBeLessThan(0.86);
+      expect(number, `${response}`).toBeLessThanOrEqual(11);
+    }
+  });
+
+  it('makes sure that the whole picture does not fit before it settles for a smaller one', async () => {
+    for (const priority of ['sharp', 'balanced', 'smooth'] as const) {
+      const shapes = new Set<string>();
+      const best = await search({
+        limit: 1000, fps: 30, priority, minScale: 0.1, firstQuality: 27 / 51, shrinkBelow: 17 / 51, step: 1 / 51, slope: 2.6, jumpy: true,
+        weigh: async ({ scale, fps, quality }) => {
+          shapes.add(`${scale} ${fps}`);
+          // Where things only move about, smaller or fewer pictures hardly save anything: they have to be drawn anew.
+          return { bytes: 1500 * scale ** 0.2 * (fps / 30) ** 0.1 * Math.exp(2.4 * (quality - 27 / 51)), complete: true };
+        },
+      });
+      expect([...shapes]).toEqual(['1 30']);
+      expect(best!.bytes).toBeGreaterThan(920);
+      expect(best!.bytes).toBeLessThanOrEqual(1000);
+    }
   });
 });

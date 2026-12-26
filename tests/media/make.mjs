@@ -88,4 +88,9 @@ await run('film.mkv', [
   '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=22050:duration=4,volume=4,pan=5.1|FC=c0', '-fps_mode', 'passthrough',
   '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuv420p', '-b:v', '0', '-crf', '24', '-c:a', 'aac', '-b:a', '64k',
 ]);
+// Black lines on white, one pixel wide and 16 pixels apart: to check that nothing gets lost when a picture gets smaller.
+await run('lines.mp4', [
+  '-f', 'lavfi', '-i', 'color=c=white:s=1600x1000:r=10:d=1,drawgrid=x=7:y=-1:w=16:h=2000:t=1:c=black',
+  '-c:v', 'libx264', '-preset', 'veryslow', '-crf', '8', '-g', '50', '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
+]);
 console.log('Done.');

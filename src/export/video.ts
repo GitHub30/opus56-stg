@@ -7,29 +7,46 @@ import { kept, outputDuration } from '../editor/timeline.ts';
 import { segmentSound } from '../media/sound.ts';
 import type { MediaFile } from '../media/source.ts';
 import { drawFrames, type Size } from './frames.ts';
-import { Outlook, type Rhythm } from './outlook.ts';
+import { Outlook, type Rhythm, SURPLUS } from './outlook.ts';
 import { ExportError } from './types.ts';
 
 export interface VideoPlan {
   container: 'mp4' | 'webm';
   video: VideoCodec;
-  /** Whether the encoder can be told how good each frame has to be, instead of how many bits it may use. */
-  exact: boolean;
+  /** Set if the encoder can be told how good each frame has to be, instead of how many bits it may use: what it calls the first quantizer after 0. */
+  exact: 1 | 4 | null;
   /** `sampleRate` is that of the footage, `encoded` the one in the file. */
   audio: { codec: AudioCodec; bitrate: number; channels: number; sampleRate: number; encoded: number } | null;
 }
 
 /** Bits per pixel with which each codec shows even restless clips without visible loss. Most need far less. */
 const DENSITY: Partial<Record<VideoCodec, number>> = { avc: 0.3, vp9: 0.2, av1: 0.17, vp8: 0.3 };
-/** The coarsest and the finest quantizer worth using with VP9 and AV1, which count from 0 to 63. */
+/** VP9 and AV1 have 64 quantizers. This is the coarsest of them, and the finest one worth using. */
 const COARSEST = 63;
 const FINEST = 12;
-export const QUANTIZER_STEP = 1 / (COARSEST - FINEST);
+/** With this one, loss is hard to see even when looking for it… */
+const FLAWLESS = 20;
+/** …and beyond this one, letters fall apart. */
+const LEGIBLE = 46;
+/** In between: whatever the clip is like, a first file made with this one tells a lot about all others. */
+const MIDDLE = 36;
+const exactly = (quantizer: number) => (COARSEST - quantizer) / (COARSEST - FINEST);
 /** A fifth of the bits a clip needs at two fifths of the quality: about where a smaller picture begins to look better. */
-export const BITRATE_SLOPE = 2.8;
+const BITRATE_SLOPE = 2.8;
+
+/** The quality of files that may have any size. */
+export const flawless = ({ exact }: VideoPlan) => (exact ? exactly(FLAWLESS) : 1);
+
+/** What the search for the best file has to know about an encoder. */
+export const habitsOf = ({ exact }: VideoPlan) =>
+  exact
+    ? { firstQuality: exactly(MIDDLE), shrinkBelow: exactly(LEGIBLE), step: 1 / (COARSEST - FINEST), slope: 2.6, jumpy: true }
+    : { firstQuality: 1, slope: BITRATE_SLOPE, jumpy: true };
 
 /** Encoders may use more than their bitrate for a while, but not all of the time. */
 const OVERSHOOT = 1.3;
+/** They also spread their bytes in another way for each bitrate, so forecasts are often off by this much. */
+const LEEWAY = 0.25;
 
 /** Seconds from one whole picture to the next. They cost a lot, and players only need them to jump to a place quickly. */
 const KEY_FRAMES = 10;
@@ -43,8 +60,9 @@ export async function planVideo(container: 'mp4' | 'webm', media: MediaFile, sou
   const codecs: VideoCodec[] = container === 'mp4' ? ['avc'] : ['vp9', 'av1', 'vp8'];
   const video = await getFirstEncodableVideoCodec(codecs, size);
   if (!video) throw new ExportError('encoder', `No ${codecs.join('/')} encoder`);
-  // Sharp from the first frame on, where a bitrate only gets there after a while. H.264 encoders differ too much for it.
-  const exact = (video === 'vp9' || video === 'av1') && (await canEncodeVideo(video, { ...size, ...ENCODING, quality: new Quality({ quantizer: 40 }) }));
+  // Told a bitrate, encoders waste bits on what stands still, and blur what is new. H.264 encoders differ too much for anything else.
+  // Browsers count quantizers in steps of four, up to 255. Only Chromium did not before version 145.
+  const exact = video !== 'vp9' && video !== 'av1' ? null : (await obeys(video, size, 4)) ? 4 : (await obeys(video, size, 1)) ? 1 : null;
   let audio: VideoPlan['audio'] = null;
   if (sound && media.audio) {
     const [channels, sourceRate] = await Promise.all([media.audio.track.getNumberOfChannels(), media.audio.track.getSampleRate()]);
@@ -67,6 +85,37 @@ export async function planVideo(container: 'mp4' | 'webm', media: MediaFile, sou
 
 const ENCODING = { latencyMode: 'quality', contentHint: 'text' } as const;
 
+/** Whether an encoder does what it is told with quantizers. Firefox says so of all of its own, but none pays any attention to them. */
+async function obeys(video: VideoCodec, size: Size, unit: 1 | 4): Promise<boolean> {
+  const [coarse, fine] = [COARSEST, FINEST].map((quantizer) => new Quality({ quantizer: quantizer * unit }));
+  if (!(await canEncodeVideo(video, { ...size, ...ENCODING, quality: coarse }))) return false;
+  try {
+    const [least, most] = await Promise.all([sampleBytes(video, coarse), sampleBytes(video, fine)]);
+    return least * 2 < most;
+  } catch (error) {
+    console.warn(error);
+    return false;
+  }
+}
+
+/** What a small picture full of detail weighs. */
+async function sampleBytes(video: VideoCodec, quality: Quality): Promise<number> {
+  const canvas = new OffscreenCanvas(128, 128);
+  const context = canvas.getContext('2d', { alpha: false })!;
+  for (let i = 0; i < 1024; i++) {
+    context.fillStyle = `rgb(${(i * 97) % 256} ${(i * 57) % 256} ${(i * 31) % 256})`;
+    context.fillRect((i % 32) * 4, Math.floor(i / 32) * 4, 4, 4);
+  }
+  let bytes = 0;
+  const output = new Output({ format: new WebMOutputFormat(), target: new BufferTarget() });
+  const picture = new CanvasSource(canvas, { codec: video, quality, ...ENCODING, onEncodedPacket: (packet) => (bytes += packet.byteLength) });
+  output.addVideoTrack(picture);
+  await output.start();
+  await picture.add(0, 1);
+  await output.finalize();
+  return bytes;
+}
+
 export interface VideoOutcome {
   /** Null when it was given up because it would not have fitted. */
   file: Blob | null;
@@ -82,8 +131,7 @@ export interface VideoOutcome {
 }
 
 export class VideoEncoding {
-  /** Encoders that watch their bitrate spread the bytes in another way than those that are told a quality. */
-  private readonly rhythms: { quantizer: Rhythm | null; bitrate: Rhythm | null } = { quantizer: null, bitrate: null };
+  private rhythm: Rhythm | null = null;
   /** Bits per second that the clip was seen to need for a flawless picture of some size and speed. */
   private need: { bitrate: number; pixels: number; fps: number } | null = null;
 
@@ -99,30 +147,21 @@ export class VideoEncoding {
   }
 
   /** What to tell the encoder for a quality between 0 and 1. */
-  private control(size: Size, fps: number, quality: number, exact: boolean): Control {
-    if (exact) return { quantizer: Math.round(COARSEST + (FINEST - COARSEST) * quality) };
+  private control(size: Size, fps: number, quality: number): Control {
+    const { exact } = this.plan;
+    if (exact) return { quantizer: Math.round(COARSEST + (FINEST - COARSEST) * quality) * exact };
     return { bitrate: Math.max(8000, Math.round(this.flawless(size, fps) * Math.exp(BITRATE_SLOPE * (quality - 1)))) };
   }
 
-  /** The quality to begin with if so many bytes may be used: once the needs of the clip are known, that is close to the end. */
-  firstQuality(size: Size, fps: number, bytes: number): number {
-    if (!this.need) return 1;
-    const quality = 1 + Math.log((bytes * 8) / outputDuration(this.project.segments) / this.flawless(size, fps)) / BITRATE_SLOPE;
-    return Math.min(1, Math.max(0.45, quality));
-  }
-
-  /**
-   * Encodes the whole clip once, unless its pictures alone turn out to weigh more than `limit`.
-   * `exact` tells the encoder how good each frame has to be, instead of how many bits it may use.
-   */
-  async encode(size: Size, fps: number, quality: number, exact: boolean, limit: number, progress: (done: number) => void): Promise<VideoOutcome> {
+  /** Encodes the whole clip once, unless its pictures alone turn out to weigh more than `limit`. */
+  async encode(size: Size, fps: number, quality: number, limit: number, progress: (done: number) => void): Promise<VideoOutcome> {
     const { media, project, plan } = this;
-    const how = this.control(size, fps, quality, exact);
-    const kind = exact ? 'quantizer' : 'bitrate';
+    const how = this.control(size, fps, quality);
     const length = outputDuration(project.segments);
     // Told a bitrate, these encoders use quiet moments to improve the picture. H.264 encoders hardly do.
-    const guess = this.guess && (exact || plan.video === 'avc' ? this.guess : (done: number) => (this.guess!(done) + done) / 2);
-    const outlook = new Outlook({ limit, rhythm: this.rhythms[kind], guess, pace: 'bitrate' in how ? ((how.bitrate * length) / 8) * OVERSHOOT : undefined });
+    const guess = this.guess && (plan.exact || plan.video === 'avc' ? this.guess : (done: number) => (this.guess!(done) + done) / 2);
+    const watched = 'bitrate' in how ? { pace: ((how.bitrate * length) / 8) * OVERSHOOT, leeway: LEEWAY } : {};
+    const outlook = new Outlook({ limit, rhythm: this.rhythm, guess, ...watched });
     let bytes = 0;
 
     const mp4 = plan.container === 'mp4';
@@ -143,12 +182,8 @@ export class VideoEncoding {
 
     /** Compares what the encoder used with what it was allowed. */
     const judge = (bytes: number) => {
+      if (!('bitrate' in how)) return { perfect: false, least: false };
       const used = (bytes * 8) / length;
-      if (!('bitrate' in how)) {
-        // Good enough to be taken for flawless.
-        if (quality > 0.6) this.need ??= { bitrate: used, pixels: size.width * size.height, fps };
-        return { perfect: false, least: false };
-      }
       const perfect = used < how.bitrate * 0.5;
       // Only the first time: some encoders always use less than they may, which must not be taken for modesty again and again.
       if (perfect) this.need ??= { bitrate: used, pixels: size.width * size.height, fps };
@@ -186,8 +221,8 @@ export class VideoEncoding {
       await Promise.all([drawing.then(() => picture.close()), sounding()]);
       if (!whole) {
         await output.cancel();
-        const again = () => outlook.total(this.rhythms[kind] ?? guess);
-        const bytes = Math.max(limit * 1.03, again());
+        const again = () => outlook.total(this.rhythm ?? guess);
+        const bytes = Math.max(limit * SURPLUS, again());
         return { file: null, bytes, again, frames, ...judge(bytes) };
       }
       await output.finalize();
@@ -195,7 +230,7 @@ export class VideoEncoding {
       await output.cancel().catch(() => undefined);
       throw error;
     }
-    this.rhythms[kind] = outlook.learn();
+    this.rhythm = outlook.learn();
     progress(1);
     return { file: new Blob([target.buffer!], { type: mp4 ? 'video/mp4' : 'video/webm' }), bytes, frames, ...judge(bytes) };
   }

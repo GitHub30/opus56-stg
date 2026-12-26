@@ -41,8 +41,10 @@ export interface SearchOptions<T = unknown> {
   step?: number;
   /** How much more a file weighs for more quality, before anything is known: bytes ~ e^(slope·quality). */
   slope?: number;
-  /** Rather gives up than make the picture smaller or slower than at the start. */
-  whole?: boolean;
+  /** Below this quality, a smaller picture looks better than a worse one. */
+  shrinkBelow?: number;
+  /** For encoders whose files jump in size from one shape to the next, but grow steadily with quality: that is used to get closer to the limit. */
+  jumpy?: boolean;
   weigh(trial: Trial, number: number): Promise<Weighed<T>>;
 }
 
@@ -60,12 +62,13 @@ const CAUTION = 0.5;
 const ENOUGH = [0.955, 0.955, 0.945, 0.935, 0.92, 0.9];
 const enough = (trials: number) => ENOUGH[Math.min(trials, ENOUGH.length) - 1];
 const FIRST_QUALITY = 0.8;
-/** Below this, a smaller picture looks better than a worse one… */
 const SHRINK_BELOW = 0.45;
-/** …which then can be this good. */
-const AFTER_SHRINK = 0.6;
+/** A smaller picture then can be this many times as good. */
+const AFTER_SHRINK = 4 / 3;
 const LOWEST_QUALITY = 0.04;
 const MOST_TRIALS = 9;
+/** Once only the quality is left to be found, the end is near. */
+const LAST_TRIALS = 2;
 
 // How file size reacts, before anything is known about the clip: bytes ~ scale^1.7 · fps^0.75 · e^(1.7·quality).
 const SCALE_POWER = 1.7;
@@ -108,10 +111,10 @@ export function reshape(shape: Shape, factor: number, priority: Priority, minSca
 }
 
 /** Everything worth trying, the best first: as good as it gets, then less good, then smaller and slower, then all of it. */
-export function choices({ fps, priority, minScale, firstScale = 1, whole = false, step = 0.004 }: Omit<SearchOptions, 'limit' | 'weigh'>): Trial[] {
+export function choices({ fps, priority, minScale, shrinkBelow = SHRINK_BELOW, step = 0.004 }: Omit<SearchOptions, 'limit' | 'weigh'>): Trial[] {
   const found: Trial[] = [];
   const full = { scale: 1, fps };
-  const smallest = whole ? { scale: firstScale, fps } : reshape(full, 1e-9, priority, minScale);
+  const smallest = reshape(full, 1e-9, priority, minScale);
   /** Steps of 1.5% are finer than any prediction. */
   const grain = Math.max(1, Math.round(0.01 / step));
   const worsen = (shape: Shape, from: number, to: number) => {
@@ -119,15 +122,15 @@ export function choices({ fps, priority, minScale, firstScale = 1, whole = false
   };
   const end = Math.max(LOWEST_QUALITY, step);
   const alone = smallest.scale === 1 && smallest.fps === fps;
-  worsen(full, 1, alone ? end : SHRINK_BELOW);
+  worsen(full, 1, alone ? end : shrinkBelow);
   if (alone) return found;
-  const quality = Math.round(AFTER_SHRINK / step) * step;
+  const quality = Math.round((shrinkBelow * AFTER_SHRINK) / step) * step;
   for (let factor = 0.985; ; factor *= 0.985) {
-    const shape = whole ? { scale: Math.max(firstScale, factor ** (1 / SCALE_POWER)), fps } : reshape(full, factor, priority, minScale);
+    const shape = reshape(full, factor, priority, minScale);
     if (shape.scale <= smallest.scale * 1.0001 && shape.fps <= smallest.fps * 1.0001) break;
     found.push({ ...shape, quality });
   }
-  worsen(smallest, AFTER_SHRINK, end);
+  worsen(smallest, quality, end);
   return found;
 }
 
@@ -231,14 +234,52 @@ export class Experience {
  */
 const LEAP = { between: [0.04, 0.1, 0.3, 0.5], below: [0, 0, 0.12, 0.25, 0.5, 1, 1.5, 2] };
 
+/** With jumpy encoders, the shape is settled once a file uses this much of the limit… */
+const NEARLY = 0.8;
+/** …or one that was only this much larger, as a logarithm, was too big. */
+const CLOSE = 0.12;
+/** How quickly their files grow with quality, unless that was seen: bytes ~ e^(growth·quality). */
+const GROWTH = { least: 1, usual: 2, most: 8 };
+/** More quality than this is not worth another file. */
+const SLIGHT = 0.01;
+/** A smaller or slower picture never has to be better than this. If there still is room, it had better be larger. */
+const PLENTY = 0.85;
+const NEARLY_PLENTY = 0.8;
+
+const alike = (a: Shape, b: Shape) => a.scale === b.scale && a.fps === b.fps;
+
+/**
+ * The same shape with as much more quality as the rest of the limit allows, up to `most`. Null if there is nothing left
+ * to try. `misses` is how many files in a row were too big.
+ */
+function refine(shape: Shape, lessons: readonly Lesson[], limit: number, step: number, most: number, misses: number): Trial | null {
+  const tried = lessons.filter((l) => alike(l.trial, shape)).sort((a, b) => a.trial.quality - b.trial.quality);
+  const { trial, bytes } = tried.findLast((l) => !l.forecast && l.bytes <= limit)!;
+  const above = tried.find((l) => l.trial.quality > trial.quality + step / 2 && l.bytes > limit);
+  const below = tried.findLast((l) => l.trial.quality < trial.quality - step / 2 && !l.forecast);
+  const room = (above ? above.trial.quality - step : most) - trial.quality;
+  const least = Math.max(step, SLIGHT);
+  if (room < least - 1e-9) return null;
+  // A forecast that is far off the limit is no measure.
+  const other = above && above.bytes < limit * 1.3 ? above : below;
+  const seen = other ? Math.log(other.bytes / bytes) / (other.trial.quality - trial.quality) : GROWTH.usual;
+  const more = Math.log((limit * AIM) / bytes) / Math.min(GROWTH.most, Math.max(GROWTH.least, seen));
+  // Sizes can also jump somewhere in between. Then only halving what is left leads there.
+  const way = above ? (above.trial.quality - trial.quality) * (misses > 1 ? 0.5 : 0.75) : 1;
+  const steps = Math.floor(Math.min(room, Math.max(least, Math.min(way, more))) / step + 0.25);
+  return { ...trial, quality: trial.quality + steps * step };
+}
+
 const same = (a: Trial, b: Trial, step: number) =>
   Math.abs(a.quality - b.quality) < step * 0.9 && Math.abs(a.scale / b.scale - 1) < 0.004 && Math.abs(a.fps / b.fps - 1) < 0.01;
 
 /** Resolves to null when not even the smallest file fits. */
 export async function search<T>(options: SearchOptions<T>): Promise<SearchResult<T> | null> {
-  const { limit, fps, firstScale = 1, step = 0.004, whole = false, slope = QUALITY_SLOPE, weigh } = options;
+  const { limit, fps, firstScale = 1, step = 0.004, slope = QUALITY_SLOPE, jumpy = false, weigh } = options;
   const list = choices(options);
   const last = list[list.length - 1];
+  /** The whole picture, just good enough. */
+  const plain = list.findLast((c) => c.scale === 1 && c.fps === fps)!;
   let trial: Trial = { scale: firstScale, fps, quality: Math.round((options.firstQuality ?? FIRST_QUALITY) / step) * step };
   let best: (SearchResult<T> & { rank: number }) | null = null;
   const lessons: (Lesson & { again?(): number })[] = [];
@@ -246,6 +287,8 @@ export async function search<T>(options: SearchOptions<T>): Promise<SearchResult
   const hints: Lesson[] = [];
   /** Files in a row that were too big. */
   let misses = 0;
+  /** Set while the shape is settled, and only the quality is left to be found. */
+  let refining = false;
 
   /** Where in the list settings belong: before everything that is worse in every way. */
   const rankOf = (trial: Trial) => {
@@ -253,7 +296,7 @@ export async function search<T>(options: SearchOptions<T>): Promise<SearchResult
     return at < 0 ? list.length : at;
   };
 
-  for (let number = 1; number <= MOST_TRIALS; number++) {
+  for (let number = 1; number <= MOST_TRIALS + (refining ? LAST_TRIALS : 0); number++) {
     const { bytes, complete, again, perfect, least, made } = await weigh(trial, number);
     // What was given up may look better by now.
     for (const lesson of lessons) if (lesson.again) lesson.bytes = lesson.again();
@@ -263,10 +306,10 @@ export async function search<T>(options: SearchOptions<T>): Promise<SearchResult
     if (least && trial.quality > last.quality + step) hints.push({ trial: { ...trial, quality: last.quality }, bytes, forecast: true });
     if (complete && bytes <= limit) {
       const rank = rankOf(seen);
-      if (!best || rank < best.rank) best = { trial, bytes, made, rank };
-      if (bytes >= limit * enough(number)) break;
+      if (!best || rank < best.rank || (jumpy && rank === best.rank && trial.quality > best.trial.quality)) best = { trial, bytes, made, rank };
       misses = 0;
     } else misses++;
+    if (best && best.bytes >= limit * enough(number)) break;
 
     const experience = new Experience(fps, slope, Math.log(limit), [...lessons, ...hints]);
     /** What was given up is left out where it now looks as if it might have fitted after all. */
@@ -274,19 +317,24 @@ export async function search<T>(options: SearchOptions<T>): Promise<SearchResult
     const known = (candidate: Trial) => settled.some((l) => same(l.trial, candidate, step));
     const floor = best ? experience.usual(best.trial) : -Infinity;
     const ceiling = Math.min(Infinity, ...settled.filter((l) => l.bytes > limit).map((l) => experience.usual(l.trial)).filter((size) => size > floor));
-    const leap = (steps: number[]) => steps[Math.min(misses, steps.length - 1)];
+    const leap = (steps: number[]) => steps[Math.min(misses + (jumpy ? 1 : 0), steps.length - 1)];
     const most = ceiling - (best ? leap(LEAP.between) * (ceiling - floor) : leap(LEAP.below));
     const fits = (candidate: Trial) => {
       if (experience.usual(candidate) > most) return false;
       const { bytes, doubt } = experience.predict(candidate);
       return bytes * Math.exp(CAUTION * doubt) <= limit * AIM;
     };
-    const next = list.slice(0, best?.rank).find((candidate) => fits(candidate) && !known(candidate));
-    if (!next) {
-      if (best || known(last) || same(trial, last, step)) break;
-      // Nothing seems to fit. The very least is worth a try, unless it is far from fitting or there is another way.
-      if (whole && experience.predict(last).bytes > limit * 1.25) break;
+    const whole = best !== null && alike(best.trial, plain);
+    if (jumpy && best && !perfect && (best.bytes > limit * NEARLY || ceiling - floor < CLOSE)) refining = true;
+    if (best && !whole && best.trial.quality > NEARLY_PLENTY) refining = false;
+    let next = refining && best ? refine(best.trial, lessons, limit, step, whole ? 1 : PLENTY, misses) : list.slice(0, best?.rank).find((candidate) => fits(candidate) && !known(candidate));
+    // Smaller or fewer pictures of what only moves about can even take more, so this has to be ruled out first.
+    if (jumpy && next && !alike(next, plain) && !lessons.some((l) => alike(l.trial, plain) && l.trial.quality < plain.quality + step)) {
+      const { bytes, doubt } = experience.predict(plain);
+      if (bytes * Math.exp(-doubt) < limit) next = plain;
     }
+    // When nothing seems to fit, the very least is worth a try.
+    if (!next && (best || known(last) || same(trial, last, step))) break;
     trial = next ?? last;
   }
   return best && { trial: best.trial, bytes: best.bytes, made: best.made };

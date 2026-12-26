@@ -82,6 +82,32 @@ for (const [format, megabytes] of limits) {
   });
 }
 
+test('WebM: letters stay sharp below 0.1 MB', async ({ page }) => {
+  await openClip(page, 'orders.mp4');
+  await makeFile(page, { format: 'WebM', target: 0.1 });
+  const { bytes } = await download(page);
+  expect((await look(page, bytes, TYPES.WebM, [], [])).width).toBe(1280);
+  for (const { time, mean, worst } of await compare(page, bytes, TYPES.WebM, 'orders.mp4', [0.5, 1.9, 5.5, 7.03, 8.7])) {
+    expect(mean, `at ${time} s`).toBeLessThan(2);
+    expect(worst, `at ${time} s`).toBeLessThan(20);
+  }
+});
+
+test('WebM: an encoder that pays no attention to quantizers is told a bitrate', async ({ page }) => {
+  // Firefox has such encoders, but says that they can be told either. This one makes all pictures as bad as can be.
+  const deaf = 'const { encode } = VideoEncoder.prototype; VideoEncoder.prototype.encode = function (frame, options) { encode.call(this, frame, options?.vp9 ? { ...options, vp9: { quantizer: 252 } } : options); };';
+  await page.route('**/export.worker-*.js', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: deaf + (await response.text()) });
+  });
+  await openClip(page, 'orders.mp4');
+  await makeFile(page, { format: 'WebM' });
+  for (const { time, mean, worst } of await compare(page, (await download(page)).bytes, TYPES.WebM, 'orders.mp4', [0.5, 5.5, 8.7])) {
+    expect(mean, `at ${time} s`).toBeLessThan(2);
+    expect(worst, `at ${time} s`).toBeLessThan(20);
+  }
+});
+
 for (const format of ['GIF', 'WebP', 'APNG'] as const) {
   test(`${format}: every part of every picture is where it belongs`, async ({ page }) => {
     await openClip(page, 'orders.mp4');
@@ -94,6 +120,36 @@ for (const format of ['GIF', 'WebP', 'APNG'] as const) {
     }
   });
 }
+
+test('thin lines are all there in a smaller picture, and none is darker than another', async ({ page }) => {
+  /** How dark each line is, 1 being as much as there should be. In the clip they are black, a pixel wide and 16 pixels apart. */
+  const darkness = (row: number[]) => {
+    const scale = row.length / 1600;
+    const between = (n: number) => Math.round((16 * n - 0.5) * scale);
+    return Array.from({ length: 98 }, (_, n) => row.slice(between(n + 1), between(n + 2)).reduce((sum, v) => sum + 1 - v / 255, 0) / scale);
+  };
+  const check = (row: number[]) => {
+    const found = darkness(row);
+    expect(Math.min(...found), `${row.length} px`).toBeGreaterThan(0.8);
+    expect(Math.max(...found), `${row.length} px`).toBeLessThan(1.2);
+  };
+  await openClip(page, 'lines.mp4');
+  // First what the editor shows.
+  check(await page.locator('.stage canvas').evaluate(async (canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas;
+    const context = new OffscreenCanvas(width, 1).getContext('2d', { willReadFrequently: true })!;
+    context.drawImage(canvas, 0, -Math.floor(height / 2));
+    return [...context.getImageData(0, 0, width, 1).data].filter((_, i) => i % 4 === 0);
+  }));
+  for (const width of [960, 640]) {
+    await makeFile(page, { format: 'APNG', width });
+    const across = Array.from({ length: width }, (_, x): [number, number] => [(x + 0.5) / width, 0.5]);
+    const seen = await look(page, (await download(page)).bytes, TYPES.APNG, [0], across);
+    expect(seen.width).toBe(width);
+    check(seen.colors[0].map((c) => Number(c.split(',')[0])));
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  }
+});
 
 test('sound can be left out', async ({ page }) => {
   await openClip(page);

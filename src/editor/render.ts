@@ -3,15 +3,24 @@ import { cropPixels, overlaysOn, placeAt, turnedSize, type Overlay, type Project
 
 export type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-/** Scratch surface for mosaics and blurs. One per thread is enough, since drawing never overlaps. */
-let scratch: OffscreenCanvasRenderingContext2D | null = null;
-function scratchPad(width: number, height: number): OffscreenCanvasRenderingContext2D {
-  scratch ??= new OffscreenCanvas(256, 256).getContext('2d')!;
-  const { canvas } = scratch;
-  if (canvas.width < width) canvas.width = width;
-  if (canvas.height < height) canvas.height = height;
-  scratch.globalCompositeOperation = 'copy';
-  return scratch;
+/** Safari on phones draws nothing at all on canvases with more pixels than this. */
+const MOST_PIXELS = 2 ** 24;
+
+/** Scratch surfaces, by what they are for and where they are. One of each per thread is enough, since drawing never overlaps. */
+const pads = new Map<string, OffscreenCanvasRenderingContext2D>();
+function scratchPad(use: 'cover' | 'picture' | 'half', context: Context2D, width: number, height: number): OffscreenCanvasRenderingContext2D {
+  // Pictures take long from the graphics card to the processor and back, so this has to be where the canvas is.
+  const { willReadFrequently = false } = (context as CanvasRenderingContext2D).getContextAttributes?.() ?? {};
+  const key = `${use} ${willReadFrequently}`;
+  let pad = pads.get(key);
+  if (!pad) pads.set(key, (pad = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently, alpha: false })!));
+  const { canvas } = pad;
+  if (canvas.width < width || canvas.height < height) {
+    // What was needed before is likely to be needed again.
+    const [w, h] = [Math.max(canvas.width, width), Math.max(canvas.height, height)];
+    [canvas.width, canvas.height] = w * h > MOST_PIXELS ? [width, height] : [w, h];
+  }
+  return pad;
 }
 
 /**
@@ -21,7 +30,8 @@ function scratchPad(width: number, height: number): OffscreenCanvasRenderingCont
 function shrink(context: Context2D, x: number, y: number, w: number, h: number, columns: number, rows: number) {
   let width = Math.max(columns, Math.ceil(w / 2));
   let height = Math.max(rows, Math.ceil(h / 2));
-  const pad = scratchPad(width, height);
+  const pad = scratchPad('cover', context, width, height);
+  pad.globalCompositeOperation = 'copy';
   pad.imageSmoothingEnabled = true;
   pad.imageSmoothingQuality = 'medium';
   pad.drawImage(context.canvas, x, y, w, h, 0, 0, width, height);
@@ -195,28 +205,46 @@ function drawSpotlight(context: Context2D, overlay: Overlay, box: Box, unit: num
   context.fill('evenodd');
 }
 
+/** Smaller than this, a picture that is drawn at once lacks thin lines, and letters are thick here and thin there. */
+const PLAIN = 0.75;
+
 /** Draws one finished picture: turned, cropped, scaled to the canvas, with everything that covers it at that moment. */
 export function renderFrame(
   context: Context2D, frame: Frame, project: Project, source: { width: number; height: number; frameRate: number },
-  options: { cropped?: boolean; time?: number } = {},
+  /** `quick` is for pictures nobody looks at for long. */
+  options: { cropped?: boolean; time?: number; quick?: boolean } = {},
 ): void {
-  const { cropped = true, time = frame.time } = options;
+  const { cropped = true, time = frame.time, quick = false } = options;
   const { width, height } = context.canvas;
   const turned = turnedSize(project, source.width, source.height);
   const view = cropped ? cropPixels(project, source.width, source.height) : { x: 0, y: 0, ...turned };
   const sx = width / view.width;
   const sy = height / view.height;
 
-  context.save();
-  context.imageSmoothingEnabled = true;
-  context.imageSmoothingQuality = 'high';
-  context.setTransform(sx, 0, 0, sy, -view.x * sx, -view.y * sy);
-  if (project.flip) context.transform(-1, 0, 0, 1, turned.width, 0);
-  if (project.turns === 1) context.transform(0, 1, -1, 0, source.height, 0);
-  if (project.turns === 2) context.transform(-1, 0, 0, -1, source.width, source.height);
-  if (project.turns === 3) context.transform(0, -1, 1, 0, 0, source.width);
-  frame.draw(context, source.width, source.height);
-  context.restore();
+  // Browsers leave out pixels of a video frame that they draw smaller. When something is halved, they take the average of
+  // all pixels, so the frame is drawn about as large as it is, at two or four times the size of the result, and then halved.
+  let times = 1;
+  if (!quick) while (sx * times < PLAIN && width * height * (times * 2) ** 2 <= MOST_PIXELS) times *= 2;
+  let use: 'picture' | 'half' = 'picture';
+  let picture: Context2D = times > 1 ? scratchPad(use, context, width * times, height * times) : context;
+  picture.save();
+  picture.imageSmoothingEnabled = true;
+  picture.imageSmoothingQuality = 'high';
+  picture.setTransform(sx * times, 0, 0, sy * times, -view.x * sx * times, -view.y * sy * times);
+  if (project.flip) picture.transform(-1, 0, 0, 1, turned.width, 0);
+  if (project.turns === 1) picture.transform(0, 1, -1, 0, source.height, 0);
+  if (project.turns === 2) picture.transform(-1, 0, 0, -1, source.width, source.height);
+  if (project.turns === 3) picture.transform(0, -1, 1, 0, 0, source.width);
+  frame.draw(picture, source.width, source.height);
+  picture.restore();
+  for (; times > 1; times /= 2) {
+    const [w, h] = [(width * times) / 2, (height * times) / 2];
+    use = use === 'half' ? 'picture' : 'half';
+    const smaller: Context2D = times > 2 ? scratchPad(use, context, w, h) : context;
+    smaller.imageSmoothingEnabled = true;
+    smaller.drawImage(picture.canvas, 0, 0, w * 2, h * 2, 0, 0, w, h);
+    picture = smaller;
+  }
 
   // One unit is a hundredth of the finished picture's height, but not so small on wide ones that text cannot be read.
   const result = cropPixels(project, source.width, source.height);

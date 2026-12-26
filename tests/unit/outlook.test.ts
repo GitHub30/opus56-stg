@@ -22,6 +22,8 @@ describe('outlook', () => {
     expect(watch(() => 9).after).toBeNull();
     expect(watch(busyStart(1)).after).toBeNull();
     expect(watch((i) => (i ? 2 : 1100)).after).toBe(1);
+    // Just over the limit: it must not look as if the same settings might do after all.
+    expect(watch((i) => (i ? 0.01 : 1000)).outlook.total()).toBe(1030);
   });
 
   it('guesses from the recording itself where the clip is busy', () => {
@@ -62,6 +64,23 @@ describe('outlook', () => {
     let bytes = 0;
     for (let i = 0; i < 10; i++) early.add((bytes += 25), (i + 1) / 100);
     expect(early.total()).toBeCloseTo(250 + 900, 0);
+  });
+
+  it('is slower to give up when it was told that forecasts are often off', () => {
+    /** Goes on for as long as it takes to lose hope, at a pace that would lead to `total`. */
+    const after = (total: number, leeway?: number) => {
+      const outlook = new Outlook({ limit: 1000, rhythm: (done) => done, leeway });
+      for (let i = 1; i <= 100; i++) {
+        outlook.add((total * i) / 100, i / 100);
+        if (outlook.lost) return i;
+      }
+      return null;
+    };
+    expect(after(1200)).toBeLessThan(25);
+    // Only the limit itself counts then.
+    expect(after(1200, 0.25)).toBe(84);
+    expect(after(1500, 0.25)).toBeLessThan(25);
+    expect(after(900, 0.25)).toBeNull();
   });
 
   it('knows better once a file of the clip has been finished', () => {

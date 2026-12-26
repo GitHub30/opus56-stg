@@ -4,7 +4,7 @@ import type { Size } from './frames.ts';
 import { rung } from './gif/quality.ts';
 import { GifWriter } from './gif/writer.ts';
 import { Helper } from './helper.ts';
-import { Outlook, type Rhythm } from './outlook.ts';
+import { Outlook, type Rhythm, SURPLUS } from './outlook.ts';
 import { ApngWriter } from './png.ts';
 import { Pool } from './pool.ts';
 import type { PictureReel } from './reel.ts';
@@ -175,7 +175,7 @@ export class AnimationEncoder {
     if (failure) throw (failure as { error: unknown }).error;
     if (!whole) {
       const again = () => outlook.total(this.rhythm ?? this.guess);
-      return { file: null, bytes: Math.max(limit * 1.03, again()), again, frames };
+      return { file: null, bytes: Math.max(limit * SURPLUS, again()), again, frames };
     }
     this.rhythm = outlook.learn();
     progress(1);

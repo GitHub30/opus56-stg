@@ -66,10 +66,10 @@ export async function resultLength(page: Page) {
   return Number(text[1]) * 60 + Number(text[2]);
 }
 
-export interface Wish { target?: string | number; format: 'GIF' | 'MP4' | 'WebM' | 'WebP' | 'APNG'; name?: string; sound?: boolean }
+export interface Wish { target?: string | number; format: 'GIF' | 'MP4' | 'WebM' | 'WebP' | 'APNG'; name?: string; sound?: boolean; width?: number }
 
 /** Goes through the export dialog up to the finished file. */
-export async function makeFile(page: Page, { target = 'No limit', format, name, sound }: Wish) {
+export async function makeFile(page: Page, { target = 'No limit', format, name, sound, width }: Wish) {
   await page.locator('.studio__export').click();
   const dialog = page.getByRole('dialog');
   await dialog.locator('.target', { hasText: typeof target === 'number' ? 'Custom' : target }).click();
@@ -83,6 +83,10 @@ export async function makeFile(page: Page, { target = 'No limit', format, name, 
     await dialog.getByLabel('File name').blur();
   }
   if (sound !== undefined) await dialog.getByLabel('Include sound').setChecked(sound);
+  if (width) {
+    await dialog.getByText('Size and frame rate').click();
+    await dialog.getByLabel('Width').selectOption(String(width));
+  }
   await dialog.getByRole('button', { name: 'Export', exact: true }).click();
   await expect(dialog.getByRole('heading', { name: 'Ready' })).toBeVisible({ timeout: 30_000 });
 }
@@ -138,7 +142,8 @@ export async function look(page: Page, bytes: Buffer, type: string, at: number[]
       for (let i = 0; i < frameCount; i++) {
         const { image } = await decoder.decode({ frameIndex: i });
         [width, height] = [image.displayWidth, image.displayHeight];
-        clock += image.duration! / 1e6;
+        // A still picture stays for good.
+        clock += (image.duration ?? Infinity) / 1e6;
         while (wanted < at.length && at[wanted] < clock) {
           colors.push(read(image, width, height));
           wanted++;
@@ -180,16 +185,20 @@ export async function look(page: Page, bytes: Buffer, type: string, at: number[]
   }, [bytes.toString('base64'), type, at, points] as const);
 }
 
-/** How far the pictures of an animation are from those of the clip it was made of: all in all, and in the worst 8×8 pixels. */
+/** How far the pictures of a file are from those of the clip it was made of: all in all, and in the worst 8×8 pixels. */
 export async function compare(page: Page, bytes: Buffer, type: string, clip: string, times: number[]) {
   const original = (await readFile(media(clip))).toString('base64');
   await bringSeek(page);
   return page.evaluate(async ([data, original, type, times]) => {
     const raw = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
-    const video = document.createElement('video');
-    video.muted = true;
-    video.src = URL.createObjectURL(new Blob([raw(original)], { type: 'video/mp4' }));
-    await new Promise((resolve) => (video.onloadeddata = resolve));
+    const open = async (text: string, type: string) => {
+      const video = document.createElement('video');
+      video.muted = true;
+      video.src = URL.createObjectURL(new Blob([raw(text)], { type }));
+      await new Promise((resolve, reject) => { video.onloadeddata = resolve; video.onerror = () => reject(new Error(video.error!.message)); });
+      return video;
+    };
+    const video = await open(original, 'video/mp4');
     const { videoWidth: width, videoHeight: height } = video;
     const canvas = new OffscreenCanvas(width, height);
     const context = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -198,30 +207,37 @@ export async function compare(page: Page, bytes: Buffer, type: string, clip: str
       context.drawImage(image, 0, 0, width, height);
       return context.getImageData(0, 0, width, height).data;
     };
+    const found: { time: number; mean: number; worst: number }[] = [];
+    const judge = async (time: number, got: Uint8ClampedArray) => {
+      await seek(video, time);
+      const wanted = pixels(video);
+      const blocks = new Float64Array(Math.ceil(width / 8) * Math.ceil(height / 8));
+      let sum = 0;
+      for (let p = 0; p < got.length; p += 4) {
+        const off = (Math.abs(got[p] - wanted[p]) + Math.abs(got[p + 1] - wanted[p + 1]) + Math.abs(got[p + 2] - wanted[p + 2]) + Math.abs(got[p + 3] - 255)) / 3;
+        const at = p / 4;
+        blocks[Math.floor(Math.floor(at / width) / 8) * Math.ceil(width / 8) + Math.floor((at % width) / 8)] += off / 64;
+        sum += off;
+      }
+      found.push({ time, mean: sum / (width * height), worst: Math.max(...blocks) });
+    };
+    if (type.startsWith('video/')) {
+      const made = await open(data, type);
+      for (const time of times) {
+        await seek(made, time);
+        await judge(time, pixels(made));
+      }
+      return found;
+    }
     const decoder = new ImageDecoder({ data: raw(data), type });
     await decoder.tracks.ready;
     await decoder.completed;
     const { frameCount } = decoder.tracks.selectedTrack!;
-    const found: { time: number; mean: number; worst: number }[] = [];
     let clock = 0;
     for (let i = 0; i < frameCount && found.length < times.length; i++) {
       const { image } = await decoder.decode({ frameIndex: i });
       clock += image.duration! / 1e6;
-      while (found.length < times.length && times[found.length] < clock) {
-        const time = times[found.length];
-        const got = pixels(image);
-        await seek(video, time);
-        const wanted = pixels(video);
-        const blocks = new Float64Array(Math.ceil(width / 8) * Math.ceil(height / 8));
-        let sum = 0;
-        for (let p = 0; p < got.length; p += 4) {
-          const off = (Math.abs(got[p] - wanted[p]) + Math.abs(got[p + 1] - wanted[p + 1]) + Math.abs(got[p + 2] - wanted[p + 2]) + Math.abs(got[p + 3] - 255)) / 3;
-          const at = p / 4;
-          blocks[Math.floor(Math.floor(at / width) / 8) * Math.ceil(width / 8) + Math.floor((at % width) / 8)] += off / 64;
-          sum += off;
-        }
-        found.push({ time, mean: sum / (width * height), worst: Math.max(...blocks) });
-      }
+      while (found.length < times.length && times[found.length] < clock) await judge(times[found.length], pixels(image));
       image.close();
     }
     return found;

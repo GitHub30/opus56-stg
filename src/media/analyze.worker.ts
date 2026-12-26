@@ -61,6 +61,7 @@ async function survey({ id, thumbs, thumbHeight }: Extract<AnalyzeRequest, { typ
   const look = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true, alpha: false })!;
   look.imageSmoothingQuality = 'medium';
   const thumbWidth = Math.max(1, Math.round((thumbHeight * file.width) / file.height));
+  const plain = newProject(file.duration);
 
   const values = new Float32Array(count);
   const novelty = new Novelty((a, b) => engine.change(a, b), rate);
@@ -75,9 +76,7 @@ async function survey({ id, thumbs, thumbHeight }: Extract<AnalyzeRequest, { typ
         values[index] = novelty.next(engine.grey(look.getImageData(0, 0, width, height).data, width, height));
         if (index >= nextThumb) {
           const thumb = new OffscreenCanvas(thumbWidth, thumbHeight);
-          const context = thumb.getContext('2d')!;
-          context.imageSmoothingQuality = 'high';
-          frame.draw(context, thumbWidth, thumbHeight);
+          renderFrame(thumb.getContext('2d', { alpha: false })!, frame, plain, file);
           const image = thumb.transferToImageBitmap();
           reply({ type: 'thumb', id, time: times[index], image }, [image]);
           nextThumb += count / thumbs;
@@ -157,7 +156,7 @@ async function track({ id, rects, span, turns, flip }: Extract<AnalyzeRequest, {
   const height = Math.round(turned.height * scale);
   const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true, alpha: false })!;
   const look = (frame: Frame): Grey => {
-    renderFrame(context, frame, project, file);
+    renderFrame(context, frame, project, file, { quick: true });
     return engine.grey(context.getImageData(0, 0, width, height).data, width, height);
   };
 

@@ -66,7 +66,11 @@ const fakeScreen = (page: Page, { sound = false, refuse = 0 } = {}) => page.addI
   };
 }, { curtain: CURTAIN, sound, refuse });
 
-const show = (page: Page, scene: Scene) => page.evaluate((scene) => void (window.screenShows = scene), scene);
+/** Tells when it was, by the clock of the page: a busy computer takes a while from one step of a test to the next. */
+const show = (page: Page, scene: Scene) => page.evaluate((scene) => {
+  window.screenShows = scene;
+  return performance.now();
+}, scene);
 const wait = (seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 const stored = (page: Page) => page.evaluate(async () => {
   const names: string[] = [];
@@ -85,16 +89,17 @@ test('cuts itself out of a recording of the whole screen', async ({ page }) => {
   await expect(page.locator('main.curtain')).toBeVisible();
   await expect(page.locator('.rec-clock')).toBeVisible();
   await wait(1);
-  await show(page, 'other');
+  const away = await show(page, 'other');
   await wait(2);
-  await show(page, 'app');
+  const back = await show(page, 'app');
   await wait(0.7);
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(page.locator('.toast')).toContainText('KurokoRec was in the picture for');
   await expect(page.getByText('KurokoRec in view')).toBeVisible();
   const length = await resultLength(page);
-  expect(length).toBeGreaterThan(1.2);
-  expect(length).toBeLessThan(2.1);
+  // A little more than what shows the app is cut, on both sides.
+  const wanted = (back - away) / 1000 - 0.42;
+  expect(Math.abs(length - wanted), `${length} s instead of ${wanted} s`).toBeLessThan(0.35);
   await makeFile(page, { format: 'APNG' });
   const points: [number, number][] = [[0.02, 0.3], [0.05, 0.3], [0.08, 0.3], [0.5, 0.05], [0.95, 0.5]];
   const seen = await look(page, (await download(page)).bytes, 'image/apng', [0, 0.05, 0.1, length / 2, length - 0.1, length - 0.04], points);
@@ -103,7 +108,7 @@ test('cuts itself out of a recording of the whole screen', async ({ page }) => {
   await page.keyboard.press('Escape');
   // Nothing is lost: it is all still there.
   await page.locator('.cuts').getByRole('button', { name: 'Restore' }).click();
-  await expect.poll(() => resultLength(page)).toBeGreaterThan(3.3);
+  await expect.poll(() => resultLength(page)).toBeGreaterThan(length + 1.6);
   // The page itself asks the browser not to offer this very tab.
   expect(await page.evaluate(() => window.asked)).toMatchObject([{ selfBrowserSurface: 'exclude', audio: false }]);
 });
@@ -133,7 +138,7 @@ test('records system sound, can be paused, and ends with the button of the brows
   await page.goto('');
   await page.evaluate(() => {
     window.screenShows = 'other';
-    // When it began, was paused and went on. A busy computer takes a while from one step of this test to the next.
+    // When it began, was paused and went on.
     window.moments = [];
     new MutationObserver((_, observer) => {
       if (!document.querySelector('.rec-clock')) return;

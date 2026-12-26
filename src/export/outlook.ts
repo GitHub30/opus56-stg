@@ -60,6 +60,8 @@ const MEASURED_ERROR = 0.02;
 const GUESSED_ERROR = 0.12;
 /** One large change alone proves nothing. */
 const PATIENCE = 5;
+/** What a file is taken for at least that did not fit. */
+export const SURPLUS = 1.03;
 
 export interface OutlookOptions {
   /** Bytes the file may have. */
@@ -70,6 +72,8 @@ export interface OutlookOptions {
   guess?: Rhythm | null;
   /** Bytes that the whole clip can take up at most at a steady pace, for encoders that watch it. */
   pace?: number;
+  /** How far beyond the limit a forecast has to be, as a share of it. Encoders that watch their pace are harder to predict. */
+  leeway?: number;
 }
 
 export class Outlook {
@@ -90,10 +94,10 @@ export class Outlook {
     this.bytes = bytes;
     this.done = done;
     this.course.push({ done, bytes });
-    const { limit, rhythm, guess } = this.options;
+    const { limit, rhythm, guess, leeway = 0 } = this.options;
     const quiet = done / (done + QUIETER * (1 - done));
     const share = rhythm ? rhythm(done) + MEASURED_ERROR : guess ? guess(done) + GUESSED_ERROR : quiet;
-    this.over = done > 0.05 && this.whole(share) > limit ? this.over + 1 : 0;
+    this.over = done > 0.05 && this.whole(share) > limit * (1 + leeway) ? this.over + 1 : 0;
     if (bytes > limit || this.over > PATIENCE) this.lost = true;
   }
 
@@ -106,7 +110,9 @@ export class Outlook {
   /** What the whole file is going to weigh, judged by the part that is done. */
   total(rhythm: Rhythm | null = this.options.rhythm ?? this.options.guess ?? null): number {
     const start = this.course[0]?.done ?? 0;
-    return this.whole(rhythm ? rhythm(this.done) : (this.done - start) / (1 - start));
+    const total = this.whole(rhythm ? rhythm(this.done) : (this.done - start) / (1 - start));
+    // Whatever is said about the rest, this much is sure.
+    return this.bytes > this.options.limit ? Math.max(total, this.options.limit * SURPLUS) : total;
   }
 
   /** Only makes sense for a finished file. */
