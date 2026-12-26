@@ -13,10 +13,28 @@ export function LanguageMenu() {
   const t = page.value.a11y;
   const here = locale.value;
 
+  const focusCurrent = () => menu.current?.querySelector<HTMLElement>('[aria-current]')?.focus();
+  // Chrome 113, Safari 16 and older know no popovers. There the menu is an ordinary element that is opened and closed here.
+  useEffect(() => {
+    if (CSS.supports('selector(:popover-open)')) return;
+    const box = menu.current!;
+    const button = box.previousElementSibling!;
+    const click = ({ target }: MouseEvent) => {
+      if (box.toggleAttribute('data-open', button.contains(target as Node) && !box.hasAttribute('data-open'))) focusCurrent();
+    };
+    const key = ({ key }: KeyboardEvent) => key === 'Escape' && box.removeAttribute('data-open');
+    document.addEventListener('click', click);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('click', click);
+      document.removeEventListener('keydown', key);
+    };
+  }, []);
+
   const choose = (event: TargetedMouseEvent<HTMLAnchorElement>, to: Locale) => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
     event.preventDefault();
-    menu.current?.hidePopover();
+    menu.current?.hidePopover?.();
     setLocale(to).catch(() => toast(page.value.app.loadFailed, { tone: 'error' }));
   };
   const move = (event: TargetedKeyboardEvent<HTMLDivElement>) => {
@@ -38,7 +56,7 @@ export function LanguageMenu() {
       </button>
       <div
         id="lang-menu" class="menu lang__menu" popover="auto" ref={menu} onKeyDown={move}
-        onToggle={(event) => event.newState === 'open' && menu.current?.querySelector<HTMLElement>('[aria-current]')?.focus()}
+        onToggle={(event) => event.newState === 'open' && focusCurrent()}
       >
         <ul>
           {LOCALES.map((to) => (

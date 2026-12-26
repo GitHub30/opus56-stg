@@ -13,11 +13,10 @@ import { AiPanel } from '../ai/AiPanel.tsx';
 import { stopAi } from '../ai/job.ts';
 import { cutTarget, keepOnly, markRange, removeChosen, split } from './actions.ts';
 import { startAnalysis, stopAnalysis } from './analysis.ts';
-import { CropPanel, CutPanel, HidePanel, MarkPanel, ratioOf, SpeedPanel } from './panels.tsx';
+import { CropPanel, cropShape, CutPanel, HidePanel, MarkPanel, SpeedPanel } from './panels.tsx';
 import { Player } from './player.ts';
-import { turnedSize } from './project.ts';
 import { Stage } from './Stage.tsx';
-import { canRedo, canUndo, chosen, cropRatio, current, flush, keptCount, length, project, range, redo, rename, setPoster, tool, type Document, type Tool, undo } from './store.ts';
+import { canRedo, canUndo, chosen, current, flush, keptCount, length, project, range, redo, rename, setPoster, tool, type Document, type Tool, undo } from './store.ts';
 import { Timeline, zoom } from './Timeline.tsx';
 import { nextKept, outputDuration, toOutput } from './timeline.ts';
 
@@ -169,7 +168,6 @@ export function Editor({ onHome }: { onHome: () => void }) {
   };
   useShortcuts(player, document, { export: openExport, help: () => setDialog('help') });
 
-  const turned = turnedSize(project.value, media.width, media.height);
   return (
     <div class="studio">
       <Header onHome={onHome}>
@@ -196,7 +194,7 @@ export function Editor({ onHome }: { onHome: () => void }) {
           </button>
         ))}
       </nav>
-      <Stage player={player} media={media} ratio={ratioOf(cropRatio.value, turned)} />
+      <Stage player={player} media={media} ratio={cropShape(project.value, media).shape} />
       <aside class="side" aria-label={t.tools[active]}>
         <h2>{t.tools[active]}</h2>
         <Panel player={player} media={media} />

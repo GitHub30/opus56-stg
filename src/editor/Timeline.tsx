@@ -28,7 +28,7 @@ const LANE = 26;
 type Drag =
   | { kind: 'scrub' }
   | { kind: 'select'; from: number; x: number; moved: boolean }
-  | { kind: 'range'; side: 'start' | 'end' }
+  | { kind: 'range'; side: 'start' | 'end'; from: number }
   | { kind: 'edge'; edge: Edge; base: Segments }
   | { kind: 'bar'; id: string; part: 'start' | 'end' | 'move'; from: number; start: number; end: number };
 
@@ -56,6 +56,8 @@ export function Timeline({ player, media }: { player: Player; media: MediaFile }
   const track = useRef<HTMLDivElement>(null);
   const film = useRef<HTMLCanvasElement>(null);
   const drag = useRef<Drag | null>(null);
+  /** What a drag sticks to. Collected when it begins: the playhead and the ends of parts come along with what is dragged. */
+  const magnets = useRef<number[]>([]);
   const pointers = useRef(new Map<number, number>());
   /** What has to stay under the finger or pointer while the zoom changes. */
   const anchor = useRef<{ time: number; x: number } | null>(null);
@@ -136,7 +138,7 @@ export function Timeline({ player, media }: { player: Player; media: MediaFile }
   const snap = (time: number, own: readonly number[] = []) => {
     let best = time;
     let nearest = SNAP / perSecond;
-    for (const s of [0, duration, player.time.peek(), ...segments.map((x) => x.start)]) {
+    for (const s of magnets.current) {
       const distance = Math.abs(s - time);
       if (distance < nearest && !own.some((o) => Math.abs(o - s) < 1e-6)) {
         nearest = distance;
@@ -171,11 +173,12 @@ export function Timeline({ player, media }: { player: Player; media: MediaFile }
     const element = event.target as HTMLElement;
     const { edge, range: side, bar, part, ruler } = element.closest<HTMLElement>('[data-edge],[data-range],[data-bar],[data-ruler]')?.dataset ?? {};
     const time = timeAt(event.clientX);
+    magnets.current = [0, duration, player.time.peek(), ...segments.map((s) => s.start)];
     if (edge !== undefined) {
       const found = edges(segments)[Number(edge)];
       drag.current = { kind: 'edge', edge: found, base: segments };
       player.seek(found.at);
-    } else if (side) drag.current = { kind: 'range', side: side as 'start' | 'end' };
+    } else if (side === 'start' || side === 'end') drag.current = { kind: 'range', side, from: range.peek()![side] };
     else if (bar) {
       const overlay = overlays.find((o) => o.id === bar)!;
       chosen.value = bar;
@@ -209,7 +212,7 @@ export function Timeline({ player, media }: { player: Player; media: MediaFile }
       range.value = a === b ? null : { start: Math.min(a, b), end: Math.max(a, b) };
       player.seek(time);
     } else if (now.kind === 'range') {
-      const at = snap(time);
+      const at = snap(time, [now.from]);
       markRange(now.side, at, duration);
       player.seek(at);
     } else if (now.kind === 'edge') {

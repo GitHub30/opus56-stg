@@ -61,6 +61,9 @@ interface Drag {
 /** Smallest overlay, in CSS pixels on the stage. */
 const LEAST = 12;
 
+/** How far the handles of a box may reach into it. Enough has to be left in the middle to move even a flat one. */
+const reach = ({ w, h }: Rect) => `;--in-x:${Math.min(20, w / 4)}px;--in-y:${Math.min(20, h / 4)}px`;
+
 export function Stage({ player, media, ratio }: {
   player: Player;
   media: MediaFile;
@@ -89,6 +92,8 @@ export function Stage({ player, media, ratio }: {
   }, []);
 
   const p = project.value;
+  const crop = p.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+  const isWhole = crop.w > 0.9999 && crop.h > 0.9999;
   const active = tool.value;
   const cropping = active === 'crop';
   const turned = turnedSize(p, media.width, media.height);
@@ -137,8 +142,9 @@ export function Stage({ player, media, ratio }: {
     player.pause();
     const at = place(event);
     if (cropping) {
-      const rect = p.crop ?? { x: 0, y: 0, w: 1, h: 1 };
-      drag.current = { handle: handle ?? 'se', id: handle ? 'crop' : null, startX: at.x, startY: at.y, rect: handle ? rect : { ...at, w: 0, h: 0 }, moved: false };
+      // The whole picture cannot be moved, so whoever drags across it wants to draw.
+      const held = isWhole && handle === 'move' ? undefined : handle;
+      drag.current = { handle: held ?? 'se', id: held ? 'crop' : null, startX: at.x, startY: at.y, rect: held ? crop : { ...at, w: 0, h: 0 }, moved: false };
       return;
     }
     const overlay = p.overlays.find((o) => o.id === id);
@@ -148,6 +154,9 @@ export function Stage({ player, media, ratio }: {
       drag.current = { handle: handle ?? 'move', id, startX: at.x, startY: at.y, rect: { x, y, w, h }, moved: false };
     } else drag.current = { handle: 'to', id: null, startX: at.x, startY: at.y, rect: { ...at, w: 0, h: 0 }, moved: false };
   };
+
+  // Proportions are given in pixels, the rectangle in fractions of a frame that is rarely square.
+  const shape = ratio === null ? null : (ratio * turned.height) / turned.width;
 
   const move = (event: TargetedPointerEvent<HTMLDivElement>) => {
     const now = drag.current;
@@ -160,13 +169,10 @@ export function Stage({ player, media, ratio }: {
     }
     const least = { w: LEAST * perPixel.x, h: LEAST * perPixel.y };
     if (cropping) {
-      // Proportions are given in pixels, the rectangle in fractions of a frame that is rarely square.
-      const shape = ratio === null ? null : (ratio * turned.height) / turned.width;
-      let rect: Rect;
-      if (now.id === null) {
-        rect = upright({ x: now.startX, y: now.startY, w: dx, h: dy });
-        if (shape !== null) rect = { ...rect, h: Math.min(rect.w / shape, 1 - rect.y) };
-      } else rect = dragRect(now.rect, now.handle, dx, dy, shape, least);
+      // A new one grows out of the point where it was begun, in whichever direction.
+      const rect = now.id === null
+        ? dragRect(now.rect, `${dy < 0 ? 'n' : 's'}${dx < 0 ? 'w' : 'e'}`, dx, dy, shape, { w: 0, h: 0 })
+        : dragRect(now.rect, now.handle, dx, dy, shape, least);
       if (rect.w >= least.w && rect.h >= least.h) edit((q) => ({ ...q, crop: rect }), 'crop');
       return;
     }
@@ -211,17 +217,16 @@ export function Stage({ player, media, ratio }: {
   };
 
   /** Arrow keys move what has the focus, with Shift they resize it. */
-  const nudge = (event: TargetedKeyboardEvent<HTMLElement>, rect: Rect, apply: (rect: Rect) => void) => {
+  const nudge = (event: TargetedKeyboardEvent<HTMLElement>, rect: Rect, shape: number | null, apply: (rect: Rect) => void) => {
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
     if (!step) return;
     event.preventDefault();
     event.stopPropagation();
     const size = event.altKey ? 1 : 8;
     const [dx, dy] = [step[0] * size * perPixel.x, step[1] * size * perPixel.y];
-    apply(dragRect(rect, event.shiftKey ? 'se' : 'move', dx, dy, null, { w: LEAST * perPixel.x, h: LEAST * perPixel.y }));
+    apply(dragRect(rect, !event.shiftKey ? 'move' : dx ? 'e' : 's', dx, dy, shape, { w: LEAST * perPixel.x, h: LEAST * perPixel.y }));
   };
 
-  const crop = p.crop ?? { x: 0, y: 0, w: 1, h: 1 };
   const px = (r: Rect) => `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px`;
 
   return (
@@ -233,8 +238,8 @@ export function Stage({ player, media, ratio }: {
             {cropping && (
               <>
                 <div class="crop__shade"><i style={px(toStage(crop))} /></div>
-                <div class="crop" style={px(toStage(crop))} data-handle="move" data-id="crop" tabIndex={0} role="group" aria-label={t.crop.area}
-                  onKeyDown={(event) => nudge(event, crop, (rect) => edit((q) => ({ ...q, crop: rect }), 'crop-keys'))}
+                <div class={`crop ${isWhole ? 'crop--whole' : ''}`} style={px(toStage(crop)) + reach(toStage(crop))} data-handle="move" data-id="crop" tabIndex={0} role="group" aria-label={t.crop.area}
+                  onKeyDown={(event) => nudge(event, crop, shape, (rect) => edit((q) => ({ ...q, crop: rect }), 'crop-keys'))}
                 >
                   <i /><i />
                   {CORNERS.map((c) => <span key={c} class={`handle handle--${c}`} data-handle={c} />)}
@@ -243,7 +248,7 @@ export function Stage({ player, media, ratio }: {
             )}
             {!cropping && visible.map((overlay) => (
               <OverlayBox key={overlay.id} overlay={overlay} time={time} toStage={toStage} onKeyDown={(event) => {
-                nudge(event, overlay, (rect) => change(overlay.id, rect, 'keys'));
+                nudge(event, overlay, null, (rect) => change(overlay.id, rect, 'keys'));
               }} />
             ))}
           </div>
@@ -278,13 +283,13 @@ function OverlayBox({ overlay, time, toStage, onKeyDown }: {
     const length = Math.hypot(box.w, box.h);
     const angle = Math.atan2(box.h, box.w);
     return (
-      <div class={`obox obox--line ${on ? 'obox--on' : ''}`} style={`left:${box.x}px;top:${box.y}px;width:${length}px;transform:rotate(${angle}rad)`} {...shared}>
+      <div class={`obox obox--line ${on ? 'obox--on' : ''}`} style={`left:${box.x}px;top:${box.y}px;width:${length}px;transform:rotate(${angle}rad)${reach({ ...box, w: length, h: 80 })}`} {...shared}>
         {on && <><span class="handle handle--w" data-handle="from" /><span class="handle handle--e" data-handle="to" /></>}
       </div>
     );
   }
   return (
-    <div class={`obox ${on ? 'obox--on' : ''}`} style={`left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px`} {...shared}>
+    <div class={`obox ${on ? 'obox--on' : ''}`} style={`left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px${reach(box)}`} {...shared}>
       {on && CORNERS.map((c) => <span key={c} class={`handle handle--${c}`} data-handle={c} />)}
     </div>
   );

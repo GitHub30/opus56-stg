@@ -158,6 +158,7 @@ async function draw(page: Page, stop = true) {
   await page.mouse.move(700, 400, { steps: 20 });
   await page.mouse.up();
   if (!stop) return;
+  await expect(page.locator('.board__rec')).toContainText('0:01');
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(page.locator('.tl__track')).toBeVisible();
   await saved(page, 0);

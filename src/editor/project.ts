@@ -152,6 +152,10 @@ export function placeAt(overlay: Overlay, time: number): Rect {
 
 export const isShown = (overlay: Overlay, time: number) => time >= overlay.start && time < overlay.end;
 
+/** Whether two versions of an overlay cover the same thing at the same time. */
+export const inPlace = (a: Overlay, b: Overlay) =>
+  a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.start === b.start && a.end === b.end && a.path === b.path;
+
 export function updateOverlay(project: Project, id: string, change: Partial<Overlay>): Project {
   return { ...project, overlays: project.overlays.map((o) => (o.id === id ? { ...o, ...change } : o)) };
 }

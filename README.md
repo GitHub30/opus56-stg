@@ -65,6 +65,7 @@ localStorage.setItem('kr.drawing', 'cpu') // または 'gpu'。removeItem で自
 ## 動作環境
 
 - **録画**: パソコン版のChrome、Edge、Firefox。Firefoxは162で、録画から書き出しまで確認しました。
+- **古いバージョン**: ChromeとEdgeは111以降、Safariは16.4以降が対象です。Chromium 112で、録画（画面は模擬映像）から書き出しまで確認しました。
 - **Safari**: 同じエンジンのLinux版（WebKitGTK）では動きましたが、Safariそのものでは未確認です。
 - **スマートフォンとタブレット**: 画面の録画はできませんが、ファイルを開いて編集と書き出しができます。
 

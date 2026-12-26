@@ -87,6 +87,36 @@ test('trimming at the playhead and with the handles, splitting', async ({ page }
   await length(0.5);
 });
 
+test('handles are where the pointer is', async ({ page }) => {
+  await openClip(page);
+  const track = (await page.locator('.tl__track').boundingBox())!;
+  const y = track.y + track.height * 0.75;
+  /** Pulls a handle in small steps, and tells how far it is from the pointer after each of them, in pixels. */
+  const pull = async (name: string, steps: number[]) => {
+    const handle = page.getByRole('slider', { name, exact: true }).first();
+    const at = async () => (Number(await handle.getAttribute('aria-valuenow')) / 4) * track.width;
+    let x = track.x + await at();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    const off: number[] = [];
+    for (const step of steps) {
+      await page.mouse.move((x += step), y);
+      off.push(Math.round(track.x + await at() - x));
+    }
+    await page.mouse.up();
+    return off;
+  };
+  await dragTime(page, 0.3, 0.6);
+  // The playhead is at the end of the selection by now, and comes along with whatever is pulled.
+  expect(await pull('End of the selection', [3, 3, 3, -4, -2])).toEqual([0, 0, 0, 0, 0]);
+  expect(await pull('Start of the selection', [-3, -3, 5])).toEqual([0, 0, 0]);
+  await page.keyboard.press('Escape');
+  await goTo(page, 0.5);
+  // The first pixels are not enough to get away from the end of the clip, to which it would snap back.
+  const off = await pull('Beginning of the part that is kept', [12, 3, 3, 3, 3]);
+  expect(off).toEqual([0, 0, 0, 0, 0]);
+});
+
 test('the keyboard is enough', async ({ page }) => {
   await openClip(page);
   await page.locator('body').click({ position: { x: 640, y: 5 } });
@@ -162,6 +192,64 @@ test('cropping, turning and mirroring', async ({ page }) => {
   await expect(page.getByLabel('Width')).toHaveValue('320');
 });
 
+test('a crop of a certain shape keeps it, however it is made', async ({ page }) => {
+  await openClip(page);
+  await tool(page, 'Crop');
+  const box = async () => {
+    const [left, top, width, height] = await Promise.all(['From the left', 'From the top', 'Width', 'Height'].map((name) => page.getByLabel(name).inputValue().then(Number)));
+    return { left, top, width, height, right: left + width, bottom: top + height };
+  };
+  const about = (value: number, wanted: number) => expect(Math.abs(value - wanted), `${value} instead of ${wanted}`).toBeLessThanOrEqual(2);
+  // Drawn across the picture, first downwards and in any shape.
+  await dragPicture(page, [0.1, 0.1], [0.6, 0.5]);
+  let now = await box();
+  about(now.left, 32); about(now.top, 20); about(now.right, 192); about(now.bottom, 100);
+  // Now square, upwards and to the left: the corner where it was begun stays.
+  await page.getByRole('button', { name: 'Remove the crop' }).click();
+  await pick(page, '1:1');
+  await page.getByRole('button', { name: 'Remove the crop' }).click();
+  await pick(page, '1:1');
+  await dragPicture(page, [0.95, 0.95], [0.6, 0.6]);
+  now = await box();
+  about(now.right, 304); about(now.bottom, 190); about(now.width, 112); about(now.height, now.width);
+  // Where there is no room for one side, the other one gives way.
+  await dragPicture(page, [0.05, 0.8], [0.55, 0.95]);
+  now = await box();
+  about(now.left, 16); about(now.top, 160); about(now.width, 40); about(now.height, 40);
+  await page.getByLabel('Width').fill('300');
+  await page.getByLabel('Width').press('Enter');
+  now = await box();
+  expect([now.width, now.height, now.top]).toEqual([200, 200, 0]);
+  await page.getByLabel('Height').fill('90');
+  await page.getByLabel('Height').press('Enter');
+  now = await box();
+  expect([now.width, now.height]).toEqual([90, 90]);
+  // With the keyboard too.
+  await page.locator('.crop').focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowLeft');
+  now = await box();
+  expect(now.width).toBeLessThan(88);
+  about(now.height, now.width);
+  // The shape turns together with the picture.
+  await pick(page, '16:9');
+  await page.getByRole('button', { name: 'Rotate' }).click();
+  await expect(page.getByRole('radio', { name: '9:16', exact: true })).toBeChecked();
+  now = await box();
+  about(now.height, (now.width * 16) / 9);
+  // Undoing brings back a crop of another shape, which is then left alone.
+  await page.keyboard.press('Control+z');
+  await expect(page.getByRole('radio', { name: 'Free', exact: true })).toBeChecked();
+  await page.keyboard.press('Control+Shift+z');
+  await expect(page.getByRole('radio', { name: '9:16', exact: true })).toBeChecked();
+  // Whoever has pulled the crop out to the whole picture can draw a new one across it.
+  await page.getByRole('button', { name: 'Remove the crop' }).click();
+  await page.locator('.crop').focus();
+  await page.keyboard.press('ArrowRight');
+  await dragPicture(page, [0.3, 0.3], [0.7, 0.6]);
+  now = await box();
+  about(now.left, 60); about(now.top, 96); about(now.right, 140); about(now.bottom, 192);
+});
+
 test('covers and marks can be drawn, moved, changed and removed', async ({ page }) => {
   await openClip(page);
   await goTo(page, 0.25);
@@ -230,6 +318,65 @@ test('a cover follows what is under it', async ({ page }) => {
   await goTo(page, 8.7 / 9);
   const height = (await page.locator('.stage__fit').boundingBox())!.height;
   await expect.poll(async () => ((before - (await top())) / height) * 800).toBeCloseTo(184.5, -1);
+});
+
+test.describe('while what is under a cover is looked for', () => {
+  test.beforeEach(async ({ page }) => {
+    // It takes long enough to do something else meanwhile.
+    await page.addInitScript(() => {
+      const { get, set } = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage')!;
+      Object.defineProperty(Worker.prototype, 'onmessage', {
+        get, configurable: true,
+        set(handler: (event: MessageEvent) => void) {
+          set!.call(this, (event: MessageEvent) => setTimeout(() => handler.call(this, event), event.data?.type === 'paths' ? 1200 : 0));
+        },
+      });
+    });
+    await openClip(page, 'orders.mp4');
+    await tool(page, 'Hide');
+    await pick(page, 'Solid');
+  });
+  const found = (page: Page) => expect(page.locator('.toast')).toContainText(/moves along|only found in/, { timeout: 20_000 });
+  /** Where the cover is at a moment, as if the picture were 1280 × 800, or 800 × 1280 once it is turned. */
+  const place = async (page: Page, seconds: number) => {
+    await goTo(page, seconds / 9);
+    await page.waitForTimeout(150);
+    const [cover, stage] = [(await page.locator('.obox').boundingBox())!, (await page.locator('.stage__fit').boundingBox())!];
+    const scale = Math.max(stage.width, stage.height) / 1280;
+    return { x: (cover.x - stage.x) / scale, y: (cover.y - stage.y) / scale };
+  };
+
+  test('the picture can be turned', async ({ page }) => {
+    await goTo(page, 6 / 9);
+    await dragPicture(page, [0.2, 0.62], [0.45, 0.67]);
+    await page.getByRole('button', { name: 'Follow what is under it' }).click();
+    await tool(page, 'Crop');
+    await page.getByRole('button', { name: 'Rotate' }).click();
+    await tool(page, 'Hide');
+    await found(page);
+    const [before, after] = [await place(page, 6), await place(page, 8.7)];
+    // What went up now goes to the right.
+    expect(after.x - before.x).toBeCloseTo(184.5, -1);
+    expect(Math.abs(after.y - before.y)).toBeLessThan(5);
+    expect(before.x).toBeCloseTo((1 - 0.67) * 800, -1);
+  });
+
+  test('the cover can be moved to something else', async ({ page }) => {
+    // On something that does not move at first.
+    await dragPicture(page, [0.02, 0.02], [0.2, 0.06]);
+    await page.getByRole('button', { name: 'Follow what is under it' }).click();
+    await goTo(page, 8.7 / 9);
+    await dragPicture(page, [0.1, 0.04], [0.32, 0.4]);
+    await found(page);
+    const [before, after] = [await place(page, 6), await place(page, 8.7)];
+    expect(before.y - after.y).toBeCloseTo(184.5, -1);
+    // It was dropped here.
+    expect(after.y).toBeCloseTo((0.02 + 0.36) * 800, -1);
+    // Without the cover there is nothing left to look for, and exporting does not wait for it.
+    await page.getByRole('button', { name: 'Follow again from here' }).click();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await makeFile(page, { format: 'GIF' });
+  });
 });
 
 test('finds the waiting and cuts it', async ({ page }) => {

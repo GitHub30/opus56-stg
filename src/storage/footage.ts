@@ -114,7 +114,9 @@ async function onDisk(): Promise<Place | null> {
     add: ({ data, position }) => order({ type: 'write', data: data as Uint8Array<ArrayBuffer>, position }),
     async read() {
       await close();
-      return (await (await dir.getFileHandle(name)).getFile()).slice(0, undefined, RECORDING_TYPE);
+      const file = await (await dir.getFileHandle(name)).getFile();
+      // Older versions of Chromium take a missing end for the beginning.
+      return file.slice(0, file.size, RECORDING_TYPE);
     },
   };
 }

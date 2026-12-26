@@ -50,6 +50,8 @@ input[type='range'] { accent-color: var(--accent); }
 .lang__menu a span { flex: 1; }
 .lang__menu a:hover { background: color-mix(in oklab, transparent, var(--ink) 8%); }
 .lang__menu a[aria-current] { font-weight: 650; }
+/* Where popovers are unknown, it would be there all the time. */
+@supports not selector(:popover-open) { .menu:not([data-open]) { display: none; } }
 
 .toasts { position: fixed; z-index: 60; inset: auto 0 calc(16px + env(safe-area-inset-bottom)); display: grid; justify-items: center; gap: 8px; padding: 0 16px; pointer-events: none; }
 .toast { display: flex; align-items: center; gap: 12px; max-width: min(560px, 100%); padding: 8px 8px 8px 18px; border-radius: 14px; background: light-dark(#1d211f, #eef1ef); color: light-dark(#f6f8f7, #161817); box-shadow: var(--shadow); pointer-events: auto; animation: rise 0.2s ease-out; }

@@ -1,3 +1,4 @@
+import { effect } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { app, formatSeconds } from '../i18n/app.ts';
 import { formatNumber } from '../i18n/index.ts';
@@ -12,11 +13,11 @@ import { toast } from '../ui/toast.tsx';
 import {
   addOverlay, belongsTo, change, cutAll, cutTarget, editSegments, endGroup, keepOnly, removeChosen, speedUp, split, trimEnd, trimStart,
 } from './actions.ts';
-import { fastening, follow, idle, idleMinimum, stillness, untouched } from './analysis.ts';
+import { fastening, follow, idle, idleMinimum, stillness, untouched, type Found } from './analysis.ts';
 import type { Player } from './player.ts';
 import {
-  cropPixels, cropToRatio, flipProject, HIDE_KINDS, isHiding, MARK_KINDS, placeAt, RATIOS, turnedSize, turnProject, type HideKind, type MarkKind, type Overlay,
-  type Ratio,
+  cropPixels, cropToRatio, flipProject, HIDE_KINDS, inPlace, isHiding, MARK_KINDS, placeAt, RATIOS, turnedSize, turnProject, type HideKind, type MarkKind,
+  type Overlay, type Project, type Ratio,
 } from './project.ts';
 import { chosen, chosenOverlay, cropRatio, edit, hideKind, keptCount, length, markKind, project, range } from './store.ts';
 import { kept, keptAt, restoreReason, setSpeed, sourceDuration, type CutReason } from './timeline.ts';
@@ -106,15 +107,15 @@ export function CropPanel({ media }: PanelProps) {
   const p = project.value;
   const turned = turnedSize(p, media.width, media.height);
   const box = cropPixels(p, media.width, media.height);
-  const shape = ratioOf(cropRatio.value, turned);
-  const set = (next: { x: number; y: number; width: number; height: number }) =>
-    edit((q) => ({
-      ...q,
-      crop: {
-        x: Math.min(next.x, turned.width - 1) / turned.width, y: Math.min(next.y, turned.height - 1) / turned.height,
-        w: Math.min(next.width, turned.width - next.x) / turned.width, h: Math.min(next.height, turned.height - next.y) / turned.height,
-      },
-    }));
+  const { chosen: ratio, shape } = cropShape(p, media);
+  const set = ({ x, y, width, height }: { x: number; y: number; width: number; height: number }) =>
+    edit((q) => ({ ...q, crop: { x: x / turned.width, y: y / turned.height, w: width / turned.width, h: height / turned.height } }));
+  const resize = (width: number, height: number) => {
+    // When one side has no room, both give way, so that the shape stays. The place does so too.
+    const shrink = Math.min(1, turned.width / width, turned.height / height);
+    const [w, h] = [Math.max(1, Math.round(width * shrink)), Math.max(1, Math.round(height * shrink))];
+    set({ x: Math.min(box.x, turned.width - w), y: Math.min(box.y, turned.height - h), width: w, height: h });
+  };
   const choose = (value: Ratio | 'free' | 'source') => {
     cropRatio.value = value;
     const wanted = ratioOf(value, turned);
@@ -126,7 +127,7 @@ export function CropPanel({ media }: PanelProps) {
     <>
       <Section>
         <Choice
-          label={t.crop.ratio} value={cropRatio.value} onChange={choose}
+          label={t.crop.ratio} value={ratio} onChange={choose}
           options={[{ value: 'free', label: t.crop.free }, { value: 'source', label: t.crop.source }, ...RATIOS.map((r) => ({ value: r, label: r }))]}
         />
       </Section>
@@ -134,11 +135,11 @@ export function CropPanel({ media }: PanelProps) {
         <div class="numbers">
           <NumberField
             label={t.crop.width} value={box.width} min={16} max={turned.width} unit="px"
-            onCommit={(width) => set({ ...box, x: Math.min(box.x, turned.width - width), width, height: shape ? Math.min(turned.height - box.y, Math.round(width / shape)) : box.height })}
+            onCommit={(width) => resize(width, shape ? width / shape : box.height)}
           />
           <NumberField
             label={t.crop.height} value={box.height} min={16} max={turned.height} unit="px"
-            onCommit={(height) => set({ ...box, y: Math.min(box.y, turned.height - height), height, width: shape ? Math.min(turned.width - box.x, Math.round(height * shape)) : box.width })}
+            onCommit={(height) => resize(shape ? height * shape : box.width, height)}
           />
           <NumberField label={t.crop.left} value={box.x} min={0} max={turned.width - box.width} unit="px" onCommit={(x) => set({ ...box, x })} />
           <NumberField label={t.crop.top} value={box.y} min={0} max={turned.height - box.height} unit="px" onCommit={(y) => set({ ...box, y })} />
@@ -146,7 +147,16 @@ export function CropPanel({ media }: PanelProps) {
       </Section>
       <Section title={t.crop.orientation}>
         <div class="pair">
-          <button type="button" class="btn" onClick={() => edit(turnProject)}><IconTurn />{t.crop.turn}</button>
+          <button
+            type="button" class="btn"
+            onClick={() => {
+              edit(turnProject);
+              // The crop turns too, and with it its shape.
+              cropRatio.value = cropRatio.value.split(':').reverse().join(':') as Ratio;
+            }}
+          >
+            <IconTurn />{t.crop.turn}
+          </button>
           <button type="button" class="btn" onClick={() => edit(flipProject)}><IconFlip />{t.crop.flip}</button>
         </div>
       </Section>
@@ -159,35 +169,79 @@ export function CropPanel({ media }: PanelProps) {
   );
 }
 
-export function ratioOf(value: Ratio | 'free' | 'source', turned: { width: number; height: number }): number | null {
+function ratioOf(value: Ratio | 'free' | 'source', turned: { width: number; height: number }): number | null {
   if (value === 'free') return null;
   if (value === 'source') return turned.width / turned.height;
   const [w, h] = value.split(':').map(Number);
   return w / h;
 }
 
+/** The shape that was chosen for the crop, as long as it has that shape. Undoing can bring back one of another shape. */
+export function cropShape(p: Project, media: MediaFile): { chosen: Ratio | 'free' | 'source'; shape: number | null } {
+  const { width, height } = cropPixels(p, media.width, media.height);
+  const shape = ratioOf(cropRatio.value, turnedSize(p, media.width, media.height));
+  // Whole pixels are never exactly in proportion.
+  const isKept = shape !== null && Math.abs(width - height * shape) <= 1.5 * (1 + shape);
+  return isKept ? { chosen: cropRatio.value, shape } : { chosen: 'free', shape: null };
+}
+
 const KIND_ICONS: Record<Overlay['kind'], typeof IconHide> = {
   mosaic: IconHide, blur: IconBlur, fill: IconFill, text: IconText, arrow: IconArrow, frame: IconFrame, spotlight: IconSpotlight,
 };
 
-export async function followOverlay(overlay: Overlay, time: number): Promise<number | null> {
+/**
+ * Has an overlay move along with what is under it. Returns in how much of the time that was found, or null if nothing
+ * came of it. If the overlay is moved or the picture is turned meanwhile, the search begins again.
+ */
+async function followOverlay(id: string, player: Player): Promise<number | null> {
   fastening.peek()?.stop();
-  const control = new AbortController();
-  const at = Math.min(Math.max(time, overlay.start), Math.max(overlay.start, overlay.end - 0.01));
-  const rect = placeAt(overlay, at);
-  const progress = (done: number) => void (fastening.value = { id: overlay.id, done, stop: () => control.abort() });
-  progress(0);
-  const span = { time: at, from: overlay.start, to: overlay.end, before: overlay.start, after: overlay.end };
-  const found = await follow(project.peek(), [rect], span, progress, control.signal);
-  if (fastening.peek()?.id === overlay.id) fastening.value = null;
-  if (control.signal.aborted) return null;
-  if (!found) {
-    toast(app.value.editor.follow.failed, { tone: 'error' });
-    return null;
-  }
-  // The offsets are counted from where the area was when the search began.
-  change(overlay.id, { x: rect.x, y: rect.y, path: found[0].path });
-  return found[0].seen;
+  let stopped = false;
+  let search: AbortController | undefined;
+  const stop = () => {
+    stopped = true;
+    search?.abort();
+  };
+  const progress = (done: number) => void (fastening.value = { id, done, stop });
+  const find = (p: Project) => p.overlays.find((o) => o.id === id);
+
+  let now = project.peek();
+  // At which moment each version of the overlay was put where it is. Undoing brings back earlier ones.
+  const placed = new Map([[find(now)!, player.time.peek()]]);
+  const stopWatching = effect(() => {
+    const before = now;
+    now = project.value;
+    const [a, b] = [find(before), find(now)];
+    if (!a || !b) return stop();
+    const turned = before.turns !== now.turns || before.flip !== now.flip;
+    const moved = !turned && (a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h);
+    if (!placed.has(b)) placed.set(b, moved ? player.time.peek() : placed.get(a)!);
+    if (turned || !inPlace(a, b)) search?.abort();
+  });
+
+  let found: Found[] | null = null;
+  do {
+    progress(0);
+    // Whoever is still dragging it is not done yet.
+    for (let seen: Project | null = search ? null : now; seen !== now && !stopped;) {
+      seen = now;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    if (stopped) break;
+    search = new AbortController();
+    const overlay = find(now)!;
+    const { start, end } = overlay;
+    const time = Math.min(Math.max(placed.get(overlay)!, start), Math.max(start, end - 0.01));
+    const { x, y, w, h } = placeAt(overlay, time);
+    found = await follow(now, [{ x, y, w, h }], { time, from: start, to: end, before: start, after: end }, progress, search.signal);
+    if (search.signal.aborted) continue;
+    // The offsets are counted from where the area was when the search began.
+    if (found) change(id, { x, y, path: found[0].path });
+    else toast(app.value.editor.follow.failed, { tone: 'error' });
+    break;
+  } while (!stopped);
+  stopWatching();
+  if (fastening.peek()?.stop === stop) fastening.value = null;
+  return stopped || !found ? null : found[0].seen;
 }
 
 function TimeRange({ overlay, player, media }: PanelProps & { overlay: Overlay }) {
@@ -225,7 +279,7 @@ function Follow({ overlay, player }: { overlay: Overlay; player: Player }) {
         // Covers of the AI are being fastened, which must not be cut short.
         disabled={now !== null && now.id === null}
         onClick={async () => {
-          const seen = await followOverlay(overlay, player.time.peek());
+          const seen = await followOverlay(overlay.id, player);
           if (seen !== null) toast(seen > 0.995 ? t.done : t.partly(formatNumber(seen, { style: 'percent' })));
         }}
       >

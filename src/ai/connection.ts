@@ -129,15 +129,22 @@ const PATIENCE = 90_000;
 /** Asks, and gives back an answer that has been checked. */
 export async function ask<T extends AiRequest>(request: T, signal: AbortSignal): Promise<AiResults[T['task']]> {
   const own = ownKey.peek();
-  const limit = AbortSignal.any([signal, AbortSignal.timeout(PATIENCE)]);
+  signal.throwIfAborted();
+  const limit = new AbortController();
+  const stop = () => limit.abort();
+  signal.addEventListener('abort', stop);
+  const timer = setTimeout(stop, PATIENCE);
   try {
-    const answer = readAnswer(request, await (own ? askGemini(request, own, limit) : askRelay(request, limit)));
+    const answer = readAnswer(request, await (own ? askGemini(request, own, limit.signal) : askRelay(request, limit.signal)));
     if (!answer) throw new AiError('broken');
     return answer;
   } catch (error) {
     if (error instanceof AiError || signal.aborted) throw error;
     // The time is up.
     throw new AiError('busy', { cause: error });
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', stop);
   }
 }
 

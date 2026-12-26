@@ -1,7 +1,7 @@
 import { effect, signal } from '@preact/signals';
 import { LIMITS, type AiRequest, type AiResults, type AiTask, type Command, type PrivateKind } from '../../shared/ai-tasks.ts';
 import { activity, fastening, follow, idle, type Found } from '../editor/analysis.ts';
-import type { HideKind, Overlay } from '../editor/project.ts';
+import { inPlace, type HideKind, type Overlay } from '../editor/project.ts';
 import { chosen, edit, project, range, type Document } from '../editor/store.ts';
 import { outputDuration, sourceDuration, toOutput } from '../editor/timeline.ts';
 import { locale } from '../i18n/index.ts';
@@ -210,8 +210,6 @@ export async function sendJob(document: Document) {
 /** Whether something kept covers from being fastened everywhere, so that they may be off where things move. */
 export const loose = signal(false);
 
-const inPlace = (a: Overlay, b?: Overlay) => b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.start === b.start && a.end === b.end && a.path === b.path;
-
 /** Follows what the overlays are tied to through every single frame. Until then they only fit in the pictures that were looked at. */
 async function fasten(tied: readonly Tied[], footage: Footage, group: string) {
   loose.value = false;
@@ -246,7 +244,7 @@ async function fasten(tied: readonly Tied[], footage: Footage, group: string) {
       pieces[number - t.cover.first] = joinFound(parts.map((part) => part[k]));
       // Whoever has moved or removed it in the meantime knows better.
       const now = project.peek().overlays.find((o) => o.id === t.id);
-      if (!now || !inPlace(now, latest.get(t))) continue;
+      if (!now || !inPlace(now, latest.get(t)!)) continue;
       const next = { ...now, ...t.shape(placeCover(t.cover, t.places, footage, duration, pieces)) };
       latest.set(t, next);
       updates.set(t.id, next);
