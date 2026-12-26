@@ -98,14 +98,17 @@ test('GitHub with a paid plan: videos may have 100 MB, and GIFs are left to the 
   await expect(radio('MP4')).toBeChecked();
   await expect(radio('GIF')).toHaveCount(0);
   await expect(paid).toHaveAccessibleDescription(/if you are a member or collaborator there or on a paid plan yourself/);
-  // Where no videos are taken, a GIF takes its place again.
-  await radio('Qiita 10 MB').check({ force: true });
+  // Whoever only passes by, such as with the arrow keys, still has a GIF afterwards.
+  await page.keyboard.press('ArrowLeft');
+  await expect(free).toBeChecked();
   await expect(radio('GIF')).toBeChecked();
   await expect(condition).toHaveCount(0);
   await paid.check({ force: true });
   await radio('WebM').check({ force: true });
   // X takes no WebM, but an MP4, which may be larger there than a GIF.
   await expect(radio('X 512 MB')).toBeVisible();
+  await radio('Qiita 10 MB').check({ force: true });
+  await expect(radio('GIF')).toBeChecked();
   await free.check({ force: true });
   await expect(radio('WebM')).toBeChecked();
   await paid.check({ force: true });
@@ -130,7 +133,7 @@ test('GitHub with a paid plan: videos may have 100 MB, and GIFs are left to the 
 test('a browser that can make no videos offers no limit that is for videos only', async ({ page }) => {
   await page.addInitScript(() => {
     // As if it had been chosen before an update took the encoders away.
-    if (!localStorage.getItem('kr.export')) localStorage.setItem('kr.export', JSON.stringify({ target: 'github-paid', format: 'mp4' }));
+    localStorage.setItem('kr.export', JSON.stringify({ target: 'github-paid', format: 'mp4' }));
     Object.defineProperty(window, 'VideoEncoder', { value: undefined });
   });
   await openClip(page);

@@ -13,9 +13,10 @@ import { toast } from '../ui/toast.tsx';
 import { type FormatId, isVideo, limitFor, MB, SERVICES } from './limits.ts';
 import { ExportRun, makeable, type Outcome } from './run.ts';
 import { canPickFile, canPickFolder, chooseFolder, folder, folderReady, forgetFolder, saveAs, saveToFolder } from './save.ts';
-import { automatic, byteLimit, choices, choose, DEFAULTS, formatAt, FORMATS, formatsFor, settingsFor, type Target } from './settings.ts';
+import { automatic, byteLimit, choices, choose, formatAt, FORMATS, formatsFor, settingsFor, workable } from './settings.ts';
 import { EXTENSION, MIME } from './types.ts';
 
+const EVERY_FORMAT: ReadonlySet<FormatId> = new Set(FORMATS);
 const FORMAT_NAMES: Record<FormatId, string> = { gif: 'GIF', mp4: 'MP4', webm: 'WebM', webp: 'WebP', apng: 'APNG' };
 const WIDTHS = [3840, 2560, 1920, 1280, 960, 800, 640, 480, 320];
 const RATES = [60, 50, 30, 25, 20, 15, 12, 10, 8, 5];
@@ -34,21 +35,12 @@ export function ExportDialog({ document: doc, onClose }: { document: Document; o
   useEffect(() => {
     void makeable().then(setAble);
   }, []);
-  // A choice from last time may not work here: another browser, another target.
-  useEffect(() => {
-    if (!able) return;
-    const { target, format } = choices.peek();
-    const works = formatAt(target, format, able);
-    // Every browser can make a GIF, but a target for videos only is of no use where none can be made.
-    if (!works) choose({ target: DEFAULTS.target, format: DEFAULTS.format });
-    else if (works !== format) choose({ format: works });
-  }, [able]);
   useEffect(() => () => run?.cancel(), [run]);
 
   const start = async () => {
     // Access to the folder can only be renewed right after a click, so not once the file is finished.
     if (folder.peek() && !(await folderReady())) await forgetFolder();
-    setRun(new ExportRun(doc.files, project.peek(), settingsFor(choices.peek(), project.peek(), doc.media)));
+    setRun(new ExportRun(doc.files, project.peek(), settingsFor(workable(choices.peek(), able!), project.peek(), doc.media)));
   };
   const back = () => {
     run?.cancel();
@@ -73,14 +65,13 @@ export function ExportDialog({ document: doc, onClose }: { document: Document; o
 
 function Settings({ doc, able, onStart }: { doc: Document; able: ReadonlySet<FormatId> | null; onStart: () => void }) {
   const t = app.value.export;
-  const now = choices.value;
+  // Until it is known what this browser can make, nothing speaks against any format.
+  const possible = able ?? EVERY_FORMAT;
+  const now = workable(choices.value, possible);
   const { media } = doc;
   const works = able ? formatsFor(now.target, able) : [now.format];
   const auto = automatic(now.format, project.value, media);
   const limit = byteLimit(now);
-  // Until it is known what this browser can make, nothing speaks against any format.
-  const formatThere = (target: Target) => formatAt(target, now.format, able ?? new Set(FORMATS));
-  const pick = (target: Target) => choose({ target, format: formatThere(target) });
   return (
     <form noValidate
       class="export__body"
@@ -93,22 +84,23 @@ function Settings({ doc, able, onStart }: { doc: Document; able: ReadonlySet<For
         <legend>{t.where}</legend>
         <div class="targets__grid">
           {SERVICES.map((s) => {
-            const format = formatThere(s.id);
+            // What picking it leads to: the limit is not the same for all formats.
+            const format = formatAt(s.id, choices.value.format, possible);
             return format && (
               <label key={s.id} class="target">
-                <input type="radio" name="target" checked={now.target === s.id} aria-describedby={s.paid && now.target === s.id ? 'paid-plan' : undefined} onChange={() => pick(s.id)} />
+                <input type="radio" name="target" checked={now.target === s.id} aria-describedby={s.paid && now.target === s.id ? 'paid-plan' : undefined} onChange={() => choose({ target: s.id })} />
                 <strong>{s.name}</strong>
                 <span>{s.paid && `${page.value.limits.paid} `}<span class="nowrap">{formatMegabytes(limitFor(s, format)!)}</span></span>
               </label>
             );
           })}
           <label class="target">
-            <input type="radio" name="target" checked={now.target === 'custom'} onChange={() => pick('custom')} />
+            <input type="radio" name="target" checked={now.target === 'custom'} onChange={() => choose({ target: 'custom' })} />
             <strong>{t.custom}</strong>
             <span>{limitText(now.custom * MB)}</span>
           </label>
           <label class="target">
-            <input type="radio" name="target" checked={now.target === 'none'} onChange={() => pick('none')} />
+            <input type="radio" name="target" checked={now.target === 'none'} onChange={() => choose({ target: 'none' })} />
             <strong>{t.noLimit}</strong>
             <span>{t.best}</span>
           </label>

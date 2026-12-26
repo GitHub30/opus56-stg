@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { limitFor, MB, service, SERVICES } from '~/export/limits.ts';
-import { byteLimit, DEFAULTS, formatAt, formatsFor, FORMATS } from '~/export/settings.ts';
+import { byteLimit, type Choices, DEFAULTS, formatAt, FORMATS, workable } from '~/export/settings.ts';
 
 const all = new Set(FORMATS);
+/** What every browser can make. */
+const images = new Set(['gif', 'apng'] as const);
 
 describe('what the services accept', () => {
   it('has a limit for every format that is offered', () => {
@@ -36,8 +38,19 @@ describe('the format that a target gets', () => {
 
   it('is one that the browser can make', () => {
     expect(formatAt('github-paid', 'gif', new Set(['gif', 'apng', 'webm']))).toBe('webm');
-    expect(formatAt('github-paid', 'mp4', new Set(['gif', 'apng']))).toBeUndefined();
-    expect(formatsFor(DEFAULTS.target, new Set(['gif', 'apng']))).toContain(DEFAULTS.format);
+    expect(formatAt('github-paid', 'mp4', images)).toBeUndefined();
+  });
+
+  it('does not depend on what was looked at before', () => {
+    const chosen: Choices = { ...DEFAULTS, format: 'webm' };
+    expect(['github', 'qiita', 'github-paid', 'x', 'github'].map((target) => workable({ ...chosen, target: target as Choices['target'] }, all).format)).toEqual(['webm', 'gif', 'webm', 'mp4', 'webm']);
+  });
+
+  it('is there even where the target is of no use', () => {
+    expect(workable({ ...DEFAULTS, target: 'github-paid', format: 'mp4' }, images)).toEqual({ ...DEFAULTS, target: 'github', format: 'gif' });
+    expect(workable({ ...DEFAULTS, target: 'github-paid', format: 'apng' }, images)).toEqual({ ...DEFAULTS, target: 'github', format: 'apng' });
+    for (const target of [...SERVICES.map((s) => s.id), 'custom', 'none'] as const)
+      for (const format of FORMATS) expect(images.has(workable({ ...DEFAULTS, target, format }, images).format as 'gif'), `${target}, ${format}`).toBe(true);
   });
 
   it('decides about the limit', () => {

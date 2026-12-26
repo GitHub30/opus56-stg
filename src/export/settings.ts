@@ -9,7 +9,7 @@ import type { ExportSettings } from './types.ts';
 export type Target = ServiceId | 'custom' | 'none';
 export const FORMATS: readonly FormatId[] = ['gif', 'mp4', 'webm', 'webp', 'apng'];
 
-/** What was chosen in the export dialog. Null stands for a sensible automatic value. */
+/** What was chosen in the export dialog, whether it goes together or not. Null stands for a sensible automatic value. */
 export interface Choices {
   target: Target;
   format: FormatId;
@@ -49,6 +49,16 @@ export const formatsFor = (target: Target, makeable: ReadonlySet<FormatId>): For
 export function formatAt(target: Target, chosen: FormatId, makeable: ReadonlySet<FormatId>): FormatId | undefined {
   const works = formatsFor(target, makeable);
   return works.includes(chosen) ? chosen : works[0];
+}
+
+/**
+ * The choices, with what works in place of what does not. The choices themselves stay as they are, so that a format is still
+ * chosen after a look at a target, or at another browser, that has no use for it.
+ */
+export function workable(chosen: Choices, makeable: ReadonlySet<FormatId>): Choices {
+  // Every browser can make a GIF, but a target for videos only is of no use where none can be made.
+  const target = formatsFor(chosen.target, makeable).length ? chosen.target : DEFAULTS.target;
+  return { ...chosen, target, format: formatAt(target, chosen.format, makeable) ?? DEFAULTS.format };
 }
 
 export function byteLimit({ target, format, custom }: Choices): number | null {
