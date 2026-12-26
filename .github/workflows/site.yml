@@ -26,6 +26,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # The unit tests let it read our files, because it shares no code with us.
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
       - run: npm test
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v5

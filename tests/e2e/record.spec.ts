@@ -9,6 +9,7 @@ declare global {
     /** What a click on "Stop sharing" does. */
     stopSharing(): void;
     asked: DisplayMediaStreamOptions[];
+    moments: number[];
   }
 }
 
@@ -130,7 +131,19 @@ test('covers itself when it is in the picture all the time', async ({ page }) =>
 test('records system sound, can be paused, and ends with the button of the browser', async ({ page }) => {
   await fakeScreen(page, { sound: true });
   await page.goto('');
-  await page.evaluate(() => void (window.screenShows = 'other'));
+  await page.evaluate(() => {
+    window.screenShows = 'other';
+    // When it began, was paused and went on. A busy computer takes a while from one step of this test to the next.
+    window.moments = [];
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector('.rec-clock')) return;
+      window.moments.push(performance.now());
+      observer.disconnect();
+    }).observe(document.body, { childList: true, subtree: true });
+    document.addEventListener('click', ({ target, timeStamp }) => {
+      if (/Pause|Resume/.test((target as Element).closest('button')?.textContent ?? '')) window.moments.push(timeStamp);
+    }, true);
+  });
   await page.getByLabel('System sound').check();
   await page.locator('.launcher__record').click();
   await expect(page.locator('.rec-clock')).toBeVisible();
@@ -140,11 +153,14 @@ test('records system sound, can be paused, and ends with the button of the brows
   await wait(1.5);
   await page.getByRole('button', { name: 'Resume' }).click();
   await wait(1);
-  await page.evaluate(() => window.stopSharing());
+  const [began, paused, resumed, ended] = await page.evaluate(() => {
+    window.stopSharing();
+    return [...window.moments, performance.now()];
+  });
   await expect(page.locator('.tl__track')).toBeVisible();
-  const length = await resultLength(page);
-  expect(length).toBeGreaterThan(1.6);
-  expect(length).toBeLessThan(2.9);
+  const wanted = (paused - began + ended - resumed) / 1000;
+  expect(wanted).toBeGreaterThan(1.9);
+  expect(Math.abs((await resultLength(page)) - wanted), `off from ${wanted} s`).toBeLessThan(0.4);
   await makeFile(page, { format: 'WebM' });
   expect((await look(page, (await download(page)).bytes, 'video/webm', [], [])).tone).toBeCloseTo(440, -1);
 });

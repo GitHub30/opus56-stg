@@ -163,9 +163,14 @@ export async function look(page: Page, bytes: Buffer, type: string, at: number[]
       // The median of short pieces, so one hiccup of a busy computer does not count.
       const [piece, found] = [sound.sampleRate / 10, [] as number[]];
       for (let from = 0; from + piece <= wave.length; from += piece) {
-        let crossings = 0;
-        for (let i = from + 1; i < from + piece; i++) if (wave[i - 1] < 0 && wave[i] >= 0) crossings++;
-        found.push(crossings * 10);
+        let [first, last, waves] = [-1, -1, -1];
+        for (let i = from + 1; i < from + piece; i++) {
+          if (wave[i - 1] >= 0 || wave[i] < 0) continue;
+          if (first < 0) first = i;
+          last = i;
+          waves++;
+        }
+        found.push(waves > 0 ? (waves * sound.sampleRate) / (last - first) : 0);
       }
       tone = found.sort((a, b) => a - b)[Math.floor(found.length / 2)];
     } catch {

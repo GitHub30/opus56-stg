@@ -59,17 +59,6 @@ export function ffmpegFrames(file: Uint8Array, extension: string, width: number,
   }
 }
 
-export function ffprobe(file: Uint8Array, extension: string): { streams: Record<string, string | number>[]; format: Record<string, string> } {
-  const dir = mkdtempSync(join(tmpdir(), 'kurokorec-'));
-  try {
-    const input = join(dir, `in.${extension}`);
-    writeFileSync(input, file);
-    return JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-count_frames', '-of', 'json', input]).toString());
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
 export function psnr(a: Uint32Array, b: Uint32Array): number {
   let sum = 0;
   for (let i = 0; i < a.length; i++)

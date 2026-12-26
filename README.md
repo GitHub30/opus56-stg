@@ -82,7 +82,7 @@ npm run dev
 | --- | --- |
 | `npm run build` | 型を検査し、5言語のページを `dist/` に書き出す |
 | `npm run preview` | `dist/` をGitHub Pagesと同じ形で配信する（http://localhost:4173/） |
-| `npm test` | 単体テスト |
+| `npm test` | 単体テスト。書き出したGIFを別の実装で読み直して確かめるため、`ffmpeg` が必要 |
 | `npm run e2e` | ブラウザーでのテスト。先に `npm run build` と、初回だけ `npx playwright install chromium` が必要 |
 | `npm run lighthouse` | Lighthouseで全言語を測り、100点でない項目があれば失敗する。URLを渡すとそのサイトを測る |
 | `npm run build:kernel` | Rustのカーネルを作り直す |

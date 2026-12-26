@@ -156,7 +156,6 @@ async function save({ id, name, files, footage }: Document, project: Project, po
     await keepFootage(footage.name, files);
     await saveProject(saved);
     told.delete(id);
-    await tidy().catch((error: unknown) => console.warn(error));
   } catch (error) {
     // Storage may be off or full. The project then only lives as long as the page.
     console.warn('Could not save the project', error);
@@ -164,6 +163,8 @@ async function save({ id, name, files, footage }: Document, project: Project, po
     warn(id);
   }
   if (upTo === changes) hold('unsaved', false);
+  // Nothing is lost if the page is closed before this is done.
+  if (!isHomeless(id)) await tidy().catch((error: unknown) => console.warn(error));
 }
 
 /** Projects whose owner knows that they cannot be saved. */

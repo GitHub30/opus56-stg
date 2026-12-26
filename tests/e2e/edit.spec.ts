@@ -467,11 +467,14 @@ test('several pictures become one clip, in the order of their numbers', async ({
   expect(seen.duration).toBeCloseTo(3, 1);
 });
 
-for (const [name, width, height] of [['phone', 360, 640], ['phone on its side', 740, 360], ['tablet', 768, 1024], ['small laptop', 1024, 700]] as const) {
+const SCREENS = [['small phone', 320, 568], ['phone', 360, 640], ['phone on its side', 740, 360], ['tablet', 768, 1024], ['small laptop', 1024, 700]] as const;
+for (const [name, width, height] of SCREENS) {
   test.describe(`on a ${name}`, () => {
     test.use({ viewport: { width, height }, hasTouch: true });
-    test('everything can be reached', async ({ page }) => {
+    // Every system has its own font, and some take up a quarter more room than others.
+    for (const wide of [false, true]) test(`everything can be reached${wide ? ' with a wide font' : ''}`, async ({ page }) => {
       await openClip(page);
+      if (wide) await page.addStyleTag({ content: '* { letter-spacing: 0.1em !important; }' });
       const stage = (await page.locator('.stage__fit').boundingBox())!;
       expect(stage.width).toBeGreaterThan(120);
       expect(stage.height).toBeGreaterThan(75);
@@ -483,9 +486,14 @@ for (const [name, width, height] of [['phone', 360, 640], ['phone on its side', 
             const { left, right, width } = e.getBoundingClientRect();
             return width > 0 && (right > wide + 1 || left < -1) && !e.closest('.tl, .stage, svg, [popover], .tools, .choice__row');
           });
-          return { sideways: document.documentElement.scrollWidth - wide, found: found.slice(0, 3).map((e) => `${e.tagName}.${e.className}`) };
+          const covered = [...document.querySelectorAll('.studio > .bar :is(a, button)')].filter((e) => {
+            const { x, y, width, height } = e.getBoundingClientRect();
+            return width > 0 && !e.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+          });
+          const names = (elements: Element[]) => elements.slice(0, 3).map((e) => `${e.tagName}.${e.getAttribute('class')}`);
+          return { sideways: document.documentElement.scrollWidth - wide, found: names(found), covered: names(covered) };
         });
-        expect(out, name).toEqual({ sideways: 0, found: [] });
+        expect(out, name).toEqual({ sideways: 0, found: [], covered: [] });
         // The last button of the panel can be scrolled to and is not under anything.
         const last = page.locator('.side button:enabled:visible').last();
         if (await last.count()) await last.click({ trial: true });

@@ -19,7 +19,9 @@ async function follow(order: WriteOrder) {
   else {
     const { data, position } = order;
     try {
-      if (file.write(data, { at: position }) < data.byteLength) throw new DOMException('Not all of it was written', 'QuotaExceededError');
+      // On a full disk, some versions of Chromium (153, for one) return an error number that looks like a huge amount.
+      const written = file.write(data, { at: position });
+      if (written !== data.byteLength) throw new DOMException(`${data.byteLength} bytes were to be written, but ${written} were`, 'QuotaExceededError');
     } catch (error) {
       // Half a piece is worth nothing, and it could confuse those who read the file.
       file.truncate(position);
