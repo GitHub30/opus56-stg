@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { Grey } from '~/engine/types.ts';
 import { crop, Tracker } from '~/media/track.ts';
@@ -90,6 +92,28 @@ describe.each([['kernel', kernel], ['reference', reference]])('following an area
         expect(Math.abs(now.y - (box.y - scroll))).toBeLessThanOrEqual(1);
         expect(now.x).toBe(box.x);
       }
+    }
+  });
+
+  it('stays on its row of a table whose rows look alike', () => {
+    // 24 consecutive frames of a real recording (invented people), 320 × 246, of a list that scrolls up more and more.
+    const film = new Uint8Array(gunzipSync(readFileSync(new URL('../media/table.gray.gz', import.meta.url))));
+    const size = 320 * 246;
+    const at = (i: number): Grey => ({ width: 320, height: 246, data: film.subarray(i * size, (i + 1) * size) });
+    for (const row of [2, 3, 4, 5, 6]) {
+      const box = { x: 152, y: 75 + Math.round(row * 23.2), width: 110, height: 23 };
+      const tracker = new Tracker(engine, at(0), box);
+      let last = box.y;
+      for (let i = 1; i < film.length / size; i++) {
+        const now = tracker.next(at(i));
+        expect(now.seen).toBe(true);
+        // Never back, and never a whole row at once.
+        expect(now.y - last).toBeLessThanOrEqual(1);
+        expect(last - now.y).toBeLessThan(12);
+        expect(now.x).toBe(box.x);
+        last = now.y;
+      }
+      expect(box.y - last).toBeGreaterThan(23);
     }
   });
 
