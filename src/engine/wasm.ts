@@ -1,6 +1,6 @@
 import {
   type Area, type Change, type Delta, type Engine, type GifFrame, type GifSettings, type Grey, type Match, padPalette, type Screen,
-  type SharedPalette, type Spot, type Tiles,
+  type SharedPalette, type Shift, type Spot, type Tiles,
 } from './types.ts';
 
 /** What kernel/src exports. Pointers are plain numbers. */
@@ -24,6 +24,7 @@ interface Exports {
   png_filter(pixels: number, width: number, height: number, depth: number, out: number): void;
   vision_grey(rgba: number, count: number, out: number): void;
   vision_change(a: number, b: number, width: number, height: number): number;
+  vision_shift(image: number, then: number, width: number, height: number, x: number, y: number, boxWidth: number, boxHeight: number, nearX: number, nearY: number, tends: number): number;
   vision_find(image: number, width: number, height: number, patch: number, patchWidth: number, patchHeight: number, nearX: number, nearY: number): number;
 }
 
@@ -177,6 +178,14 @@ class Kernel implements Engine {
     const at = wasm.vision_find(memory.put(0, image.data), image.width, image.height, memory.put(1, patch.data), patch.width, patch.height, near.x, near.y);
     const [x, y, error] = new Float64Array(wasm.memory.buffer, at, 3);
     return { x, y, error };
+  }
+
+  shift(image: Grey, then: Grey, { x: left, y: top, width, height }: Area, near: Spot, tends: number): Shift {
+    const { wasm, memory } = this;
+    const [now, before] = [memory.put(0, image.data), memory.put(1, then.data)];
+    const at = wasm.vision_shift(now, before, image.width, image.height, left, top, width, height, near.x, near.y, tends);
+    const [x, y, share, went] = new Float64Array(wasm.memory.buffer, at, 4);
+    return { x, y, share, went };
   }
 }
 

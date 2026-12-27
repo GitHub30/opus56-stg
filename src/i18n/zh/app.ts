@@ -148,7 +148,7 @@ export const app: AppMessages = {
       off: '停止跟随',
       stop: '取消',
       working: (percent) => `正在跟随… ${percent}`,
-      done: '现在它会随画面一起移动。',
+      done: '现在它会随画面一起移动。请播放一遍，确认没有偏离。',
       partly: (percent) => `已跟随，但只在 ${percent} 的帧中找到。请检查结果。`,
       failed: '无法跟随这个区域。',
     },

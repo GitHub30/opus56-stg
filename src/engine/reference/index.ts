@@ -3,7 +3,7 @@ import { encodeFrame } from './gif.ts';
 import { buildPalette, Palette } from './palette.ts';
 import { pngRows } from './png.ts';
 import { ReferenceScreen } from './screen.ts';
-import { change, find, toGrey } from './vision.ts';
+import { change, find, shift, toGrey } from './vision.ts';
 
 /** The engine in TypeScript. Slower, but it runs everywhere, and the tests hold the kernel to its results. */
 export function createReference(): Engine {
@@ -23,5 +23,6 @@ export function createReference(): Engine {
     grey: toGrey,
     change,
     find,
+    shift,
   };
 }

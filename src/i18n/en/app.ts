@@ -148,7 +148,7 @@ export const app = {
       off: 'Stop following',
       stop: 'Cancel',
       working: (percent: string) => `Following… ${percent}`,
-      done: 'It now moves along with the picture.',
+      done: 'It now moves along with the picture. Play it once to make sure that it stays on its spot.',
       partly: (percent: string) => `Followed, but only found in ${percent} of the frames. Please check the result.`,
       failed: 'This area could not be followed.',
     },

@@ -227,4 +227,29 @@ describe('the kernel does exactly what its twin does', () => {
       if (near.x === x && near.y === y && noise === 0) expect(found).toEqual({ x, y, error: 0 });
     }
   });
+
+  it('finds out where the surroundings of something went', () => {
+    const random = randomizer(11);
+    for (let round = 0; round < 60; round++) {
+      const [width, height] = [whole(random, 9, 300), whole(random, 9, 200)];
+      const [detail, noise] = [whole(random, 1, 9), pick(random, [0, 0, 5, 60])];
+      const then: Grey = { width, height, data: Uint8Array.from({ length: width * height }, (_, i) => (Math.floor((i % width) / detail) * 57 + Math.floor(i / width / detail) * 91 + Math.floor(((i % width) * i) / 900) * 13) & 255) };
+      // Most of it moves, a bar on the left stays, and something else appears.
+      const [dx, dy] = pick(random, [[0, 0], [0, whole(random, -90, 90)], [whole(random, -90, 90), 0], [whole(random, -6, 6), whole(random, -6, 6)]]);
+      const [bar, block] = [whole(random, 0, width >> 1), whole(random, 0, height)];
+      const image: Grey = { width, height, data: then.data.map((value, i) => {
+        const [x, y] = [i % width, Math.floor(i / width)];
+        if (x < bar) return value;
+        if (y > block && y < block + 20) return 255 - value;
+        const [fromX, fromY] = [x - dx, y - dy];
+        const moved = fromX >= 0 && fromY >= 0 && fromX < width && fromY < height ? then.data[fromY * width + fromX] : 240;
+        return Math.min(255, moved + random() * noise);
+      }) };
+      const [w, h] = [whole(random, 1, width), whole(random, 1, height)];
+      const box = { x: whole(random, 0, width - w), y: whole(random, 0, height - h), width: w, height: h };
+      const near = pick(random, [{ x: 0, y: 0 }, { x: dx, y: dy }, { x: whole(random, -300, 300), y: whole(random, -300, 300) }]);
+      const { share, went } = both((engine) => engine.shift(image, then, box, near, pick(randomizer(round + 1), [-1, -0.3, 0, 0.5, 1])));
+      expect(share >= 0 && share <= 1 && Number.isFinite(went)).toBe(true);
+    }
+  });
 });

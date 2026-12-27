@@ -148,7 +148,7 @@ export const app: AppMessages = {
       off: '따라가기 중지',
       stop: '취소',
       working: (percent) => `따라가는 중… ${percent}`,
-      done: '이제 화면의 움직임에 맞춰 움직입니다.',
+      done: '이제 화면의 움직임에 맞춰 움직입니다. 한 번 재생해서 어긋나지 않는지 확인해 주세요.',
       partly: (percent) => `따라갔지만 전체 프레임의 ${percent}에서만 찾았습니다. 결과를 확인해 주세요.`,
       failed: '이 영역은 따라갈 수 없습니다.',
     },

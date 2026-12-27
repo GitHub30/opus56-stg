@@ -148,7 +148,7 @@ export const app: AppMessages = {
       off: 'Ngừng bám theo',
       stop: 'Hủy',
       working: (percent) => `Đang bám theo… ${percent}`,
-      done: 'Giờ nó di chuyển cùng với hình.',
+      done: 'Giờ nó di chuyển cùng với hình. Hãy phát thử một lần để chắc chắn nó không bị lệch.',
       partly: (percent) => `Đã bám theo, nhưng chỉ tìm thấy trong ${percent} số khung hình. Vui lòng kiểm tra kết quả.`,
       failed: 'Không bám theo được vùng này.',
     },

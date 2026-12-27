@@ -108,8 +108,16 @@ export interface Spot {
 }
 
 export interface Match extends Spot {
-  /** Mean difference per pixel, 0 for a perfect match. */
+  /** Mean difference per pixel, 0 for a perfect match. What a shift by half a pixel does to it does not count. */
   error: number;
+}
+
+/** How far something went. */
+export interface Shift extends Spot {
+  /** How much of what can be seen of it fits, 0..1. 0 when next to nothing can be seen. */
+  share: number;
+  /** Above 0 when it went along with something that moved, below 0 when it stayed beside it, 0 when nothing else moved. */
+  went: number;
 }
 
 /** The heavy lifting. There is one in Rust, compiled to WebAssembly, and one in TypeScript that gives the same bytes. */
@@ -129,4 +137,10 @@ export interface Engine {
   change(a: Grey, b: Grey): number;
   /** Looks for `patch` anywhere in `image`. Near wins over far when both look the same. */
   find(image: Grey, patch: Grey, near: Spot): Match;
+  /**
+   * How far the surroundings of `box` in the picture `then` have moved in `image`, probably about as far as `near`. Both
+   * pictures have the same size, and the box is inside. When something moves right beside it, the box may have gone along
+   * or not. `tends` is what is known about that already, from -1 for something that stays to 1.
+   */
+  shift(image: Grey, then: Grey, box: Area, near: Spot, tends: number): Shift;
 }
